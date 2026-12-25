@@ -1,9 +1,9 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
-import { parseChunk, unpack, type ChunkHead } from './format.ts'
+import { parseChunk, unpack, type ChunkHead, type StreetSign } from './format.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; signs?: StreetSign[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[] }
   | { op: 'paint'; key: string; px: number } | { op: 'drop'; key: string }
@@ -157,7 +157,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
     deck: has('dpos') ? deck(m.q, m.size, c.i16('dpos'), c.u32('didx')) : undefined,
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
-    trees: t,
+    trees: t, signs: c.head.signs,
   }
 }
 

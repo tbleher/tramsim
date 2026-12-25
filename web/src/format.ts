@@ -7,10 +7,13 @@ export interface Index {
   lines: { line: string; color: string; headsign: string; file: string; from: string; to: string; minutes: number; stops: string[] }[]
   chunks: [number, number, number][]
 }
+/** Post with name plates; metres from the corner and the base of the chunk, street direction in degrees from east. */
+export type StreetSign = [x: number, y: number, z: number, plates: [name: string, angle: number][]]
 export interface ChunkHead {
   base: number
   runs: number[]
   ground: [kind: number, width: number, ...rings: number[][]][]
+  signs?: StreetSign[]
   sections: Record<string, [offset: number, bytes: number]>
 }
 

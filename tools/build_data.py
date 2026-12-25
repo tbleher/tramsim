@@ -379,6 +379,8 @@ class Terrain:
 
 ROAD_WIDTH = dict(motorway=12, trunk=12, primary=11, secondary=9, tertiary=8, residential=6, unclassified=6, living_street=5.5,
                   service=3.5, pedestrian=5, footway=2.2, path=1.8, cycleway=2, steps=2.2, track=2.5, bridleway=2)
+# streets that get name signs
+NAMED = {"trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "pedestrian"}
 # paint order; the client has one colour per name
 KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "path", "road", "cycleway",
          "platform", "track", "grasstrack"]
@@ -432,7 +434,7 @@ way["railway"~"^(rail|light_rail)$"];wr["waterway"="riverbank"];way["man_made"="
 
 
 def sort_osm(elements):
-    osm = dict(areas=[], lines=[], tram=[], bridge_ways=[], bridges=[], trees=[], rows=[], tunnels=[])
+    osm = dict(areas=[], lines=[], tram=[], bridge_ways=[], bridges=[], trees=[], rows=[], tunnels=[], named=[])
     conv = lambda g: [TO_UTM.transform(p["lon"], p["lat"]) for p in g if p]
     for el in elements:
         t = el.get("tags", {})
@@ -485,6 +487,8 @@ def sort_osm(elements):
         elif hw and (width := road_width(t)):
             foot = hw in ("footway", "path", "steps", "pedestrian", "cycleway", "bridleway", "track")
             osm["lines"].append(("cycleway" if hw == "cycleway" else "path" if foot else "road", width, line))
+            if t.get("name") and hw in NAMED:
+                osm["named"].append((line, t["name"], width))
             if not foot and hw != "service":
                 osm["lines"].append(("sidewalk", width + 5, line))
             if t.get("bridge", "no") != "no":
@@ -821,6 +825,75 @@ def read_buildings(args):
     return dict(out)
 
 
+# ---------------------------------------------------------------- street name signs
+
+SIGN_REACH = 60      # crossings this close to a tram line get a sign, m
+
+
+def crossings(named, lines):
+    """Places where streets of different names meet: [(centre, {names})]."""
+    at = collections.defaultdict(set)
+    for l, name, _ in named:
+        for p in l.coords:
+            at[p].add(name)
+    shapely.prepare(lines)
+    found = []
+    for p, names in sorted(at.items()):
+        if len(names) < 2 or lines.distance(Point(p)) > SIGN_REACH:
+            continue
+        for c in found:                              # streets with two carriageways meet several times
+            if math.dist(c[0], p) < 30:
+                c[1].update(names)
+                break
+        else:
+            found.append((p, set(names)))
+    return found
+
+
+def footprints(args):
+    """Outlines of the buildings in a tile that come near one of the points."""
+    path, points, reach = args
+    tree = STRtree(shapely.points(points))
+    return [base for _, code, base, *_ in parse_tile(path)
+            if not code.startswith("53001") and len(tree.query(base, predicate="dwithin", distance=reach))]
+
+
+def street_signs(osm, found, walls, trees, decks):
+    """Choose a corner for each sign: [(x, y, [(name, direction of the street in degrees)])].
+
+    OSM does not say where signs stand. The post goes next to the kerbs of the streets it names, clear of
+    roads, rails, buildings and trees."""
+    blocked = [(l, w / 2 + .5) for k, w, l in osm["lines"] if k in ("road", "cycleway")] + [(l, 2.4) for l, _ in osm["tram"]]
+    blocked += [(g, .4) for g in walls] + [(g, 1) for k, g in osm["areas"] if k == "water"] + [(g, 1) for g in decks]
+    tree, keep = STRtree([g for g, _ in blocked]), np.array([d for _, d in blocked])
+    shapes, streets = np.array([g for g, _ in blocked]), STRtree([l for l, _, _ in osm["named"]])
+    shapely.prepare(shapes)
+    trunks = STRtree(shapely.points(trees))
+    angle, radius = np.meshgrid(np.radians(np.arange(0, 360, 10)), np.arange(3, 31))
+    out = []
+    for (x, y), names in found:
+        spots = shapely.points(x + (radius * np.cos(angle)).ravel(), y + (radius * np.sin(angle)).ravel())
+        for i in tree.query(Point(x, y), predicate="dwithin", distance=33 + keep.max()):
+            spots = spots[~shapely.dwithin(shapes[i], spots, keep[i])]
+        if not len(spots):
+            continue
+        close = [osm["named"][i] for i in streets.query(Point(x, y).buffer(45)) if osm["named"][i][1] in names]
+        kerb = {n: np.min([shapely.distance(l, spots) - w / 2 for l, m, w in close if m == n], axis=0) for n in sorted(names)}
+        cost = sum(np.minimum(k, 15) for k in kerb.values()) + .05 * shapely.distance(Point(x, y), spots)
+        cost[np.unique(trunks.query(spots, predicate="dwithin", distance=1.5)[0])] += 4
+        i = int(cost.argmin())
+        plates = []
+        for n in sorted(names, key=lambda n: kerb[n][i])[:4]:
+            if kerb[n][i] < 9:
+                l = min((l for l, m, _ in close if m == n), key=lambda l: l.distance(spots[i]))
+                s = l.project(spots[i])
+                (ax, ay), (bx, by) = (l.interpolate(max(0, min(l.length, s + d))).coords[0] for d in (-3, 3))
+                plates.append((n, round(math.degrees(math.atan2(by - ay, bx - ax))) % 180))
+        if len(plates) > 1:
+            out.append((spots[i].x, spots[i].y, plates))
+    return out
+
+
 # ---------------------------------------------------------------- chunk files
 
 def write_chunk(path, header, sections):
@@ -1002,6 +1075,17 @@ def main():
         trees[int((x - ox) // CHUNK), int((y - oy) // CHUNK)].append((x - ox, y - oy, z, h))
     log(f"{len(pts)} trees")
 
+    # street name signs
+    found = crossings(osm["named"], unary_union([LineString(p["xy"]) for *_, p in paths]))
+    with cf.ProcessPoolExecutor(4) as ex:
+        walls = [b for part in ex.map(footprints, [(f, [c for c, _ in found], 45) for f in files]) for b in part]
+    log(f"{len(walls)} buildings near crossings")
+    signs = collections.defaultdict(list)
+    for x, y, plates in street_signs(osm, found, walls, pts[:, :2], [d[0] for d in bridges.decks]):
+        cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
+        signs[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, surface(x, y), plates))
+    log(f"{sum(map(len, signs.values()))} street name signs at {len(found)} crossings")
+
     # write
     new = OUT.with_name("data.new")        # swapped in at the end, so a failed run changes nothing
     shutil.rmtree(new, ignore_errors=True)
@@ -1062,6 +1146,8 @@ def main():
             sec["dedge"] = rel(edges, cx, cy, base)
 
         head = {"base": base, "runs": [len(r) for r in runs], "ground": ground_layers(shapes, tree, cx, cy, ox, oy)}
+        if s := signs.get((cx, cy)):
+            head["signs"] = [[round(x, 2), round(y, 2), round(z - base, 2), plates] for x, y, z, plates in s]
         size = write_chunk(new / f"c_{cx}_{cy}.bin", head, sec)
         listing.append([cx, cy, size])
         total += size

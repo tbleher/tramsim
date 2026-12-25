@@ -1,18 +1,21 @@
 // Keeps the part of the city around the tram in memory: loads ahead, drops behind.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Index } from './format.ts'
+import type { Index, StreetSign } from './format.ts'
+import { StreetSigns } from './streetsigns.ts'
 import type { ChunkData, Mesh, Reply, Request } from './worker.ts'
 
 const LOAD = 620, DROP = 820          // m from the tram
 export const AHEAD = 900              // the way ahead is fetched earlier,
 const BESIDE = 420                    // this far to each side
 const PARALLEL = 6
+const SIGNS_ON = 160, SIGNS_OFF = 220 // street name signs exist only this near; further away nobody can read them
 const RETRY_MS = 4000
 
 interface Chunk {
   key: string; cx: number; cy: number; state: 'loading' | 'ready' | 'failed'; retryAt: number
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
+  names?: StreetSign[]; signs?: StreetSigns
 }
 
 export class World {
@@ -60,6 +63,8 @@ export class World {
       if (d > DROP && !ahead.some(p => this.distance(c, p.x, p.y) < BESIDE + 100)) { this.drop(c); continue }
       if (c.state === 'loading') loading++
       if (c.state === 'failed' && now > c.retryAt) this.request(c)
+      if (c.names && !c.signs && d < SIGNS_ON) c.group!.add((c.signs = new StreetSigns(c.names, this.maxAnisotropy)).root)
+      else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
       const px = d < 130 ? 2048 : d < 350 ? 1024 : 512
       // sharpen when close; only go back down once clearly further away
       if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
@@ -171,13 +176,21 @@ export class World {
       o.castShadow = o.receiveShadow = true
       g.add(o)
     }
+    c.names = d.signs
     this.root.add(g)
+  }
+
+  private removeSigns(c: Chunk) {
+    c.signs?.root.removeFromParent()
+    c.signs?.dispose()
+    c.signs = undefined
   }
 
   private drop(c: Chunk) {
     this.chunks.delete(c.key)
     this.post(c, { op: 'drop', key: c.key })
     if (!c.group) return
+    this.removeSigns(c)
     this.root.remove(c.group)
     c.group.traverse(o => {
       if (o instanceof THREE.InstancedMesh) o.dispose()

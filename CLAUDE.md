@@ -48,6 +48,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - The tram is a Munich P 3.16 with p 3.17 trailer (`web/src/ptype.ts`), modelled in code from published dimensions and
   photos. No photo, logo or coat of arms is copied; keep it that way. The body is a surface in (u, y), u running round the
   outline, with real window openings. Avoid three's `ShapeGeometry` on it: it drops points along curved parts.
+- Street name signs (`street_signs()`, `web/src/streetsigns.ts`): names and crossings are from OSM, the positions are
+  guessed: a free corner next to the kerbs, for crossings within 60 m of a line. They sit in the chunk header (`signs`);
+  the client draws each chunk's names on one texture and keeps it only within about 200 m.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
 - Licences, checked 2026-12-25: LoD2, DGM1 and the MVG feed are CC BY 4.0, OpenStreetMap is ODbL (share-alike). The
@@ -66,6 +69,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   passes (70 MB of memory instead of 6 GB). All 13 day lines are estimated at about 64 MB.
 - 2026-12-25: Start page: choose the line, then direction and stop. All 13 day lines built (12, 14, 16 to 21, 23, 25, 27
   to 29: 26 rides, 1571 chunks, 59.3 MB). Night lines are not included.
+- 2026-12-25: Street name signs (687 posts, 1531 plates).
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
