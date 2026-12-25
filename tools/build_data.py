@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn open data into small static files the browser can stream.
 
-    .venv/bin/python tools/build_data.py                     # all lines built so far
+    .venv/bin/python tools/build_data.py                     # all day lines
     .venv/bin/python tools/build_data.py --route 19
     .venv/bin/python tools/build_data.py --route "19:Karlsplatz:Max-Weber-Platz"
 
@@ -514,6 +514,7 @@ class Bridges:
         self.terrain = terrain
         self.decks, self.carries, self.lids, floors = [], [], {}, []
         self.tracks = unary_union([l for l, _ in osm["tram"]])
+        self._fill_holes(osm["tram"])
         ways, used = osm["bridge_ways"], set()
         for poly in osm["bridges"]:
             inside = [i for i, (l, _, _) in enumerate(ways) if poly.buffer(1).contains(l.interpolate(.5, normalized=True))]
@@ -542,7 +543,7 @@ class Bridges:
                 for kind, w, l in osm["lines"]:
                     if kind == "road" and id(l) not in on_bridge and l.intersects(base):
                         for part in self._inside(l, base):
-                            axis = self._axis(part)
+                            axis = self._axis(part, False)
                             if axis and abs((axis[1] + axis[2]) / 2 - level) < 2 and self._dip(part, -1) > .5:
                                 floors.append((part, w / 2 + 1))
 
@@ -550,7 +551,9 @@ class Bridges:
         # trench across the track, the tram gets a deck. Real tunnels leave the ground even.
         passages = [(l, w, kind, l.buffer(w / 2 + 2, cap_style="flat")) for l, w, kind in osm["passages"]]
         for poly in polygons(unary_union([x[3] for x in passages])):
-            pieces = self._along_track(poly.buffer(15))           # the trench is wider than the road
+            # the trench is wider than the road; bridges next to it have their own deck
+            free = poly.buffer(15).difference(unary_union([d.buffer(1) for d, _ in self.decks if d.distance(poly) < 20]))
+            pieces = [l for l in self._along_track(free) if l.intersects(poly)]
             if pieces and not self.covers(poly) and max(map(self._dip, pieces)) > 1:
                 self._deck(unary_union([poly, *(l.buffer(3.5, cap_style="flat") for l in pieces)]), pieces, True)
                 osm["lines"] += [(kind, w, l) for l, w, kind, p in passages if p.intersects(poly)]
@@ -572,6 +575,22 @@ class Bridges:
                 self._reshape(poly, lambda x, y, old: min(old, self.height(i, x, y) - .08))
         self.tree = STRtree([d[0] for d in self.decks]) if self.decks else None
 
+    def _fill_holes(self, tram):
+        """Stairs and shafts beside the track pull the smoothed terrain down: fill short, shallow holes below the rails."""
+        t, reach = self.terrain, 7
+        for l, _ in tram:
+            if l.length < 2 * reach:
+                continue
+            xy = np.array([l.interpolate(d).coords[0] for d in np.arange(0, l.length, 1)])
+            h = t.h(xy[:, 0], xy[:, 1])
+            view = lambda a, f, pad: f(np.lib.stride_tricks.sliding_window_view(np.pad(a, reach, constant_values=pad), 2 * reach + 1), axis=1)
+            full = view(view(h, np.max, -np.inf), np.min, np.inf)
+            for k in np.flatnonzero((full - h > .08) & (full - h < 1)):
+                i, j = (xy[k] - (t.x0, t.y0)) / GRID
+                for a in (int(i), int(i) + 1):
+                    for b in (int(j), int(j) + 1):
+                        t.g[b, a] = max(t.g[b, a], full[k])
+
     def covers(self, base):
         return any(d.intersects(base) and d.intersection(base).area > .2 * base.area for d, _ in self.decks)
 
@@ -586,18 +605,27 @@ class Bridges:
 
     def _dip(self, l, sign=1):
         """How far the terrain sinks below the straight way across; with sign -1, how far it rises above."""
-        if not (axis := self._axis(l)):
+        if not (axis := self._axis(l, sign > 0)):
             return 0
         line, a, b = axis
         return max(sign * (a + (b - a) * f - float(self.terrain.h(*line.interpolate(f, normalized=True).coords[0]))) for f in np.linspace(0, 1, 21))
 
-    def _axis(self, l):
-        """Extend a line at both ends to where the ground is even: (line, start height, end height)."""
+    def _axis(self, l, up=True):
+        """Extend a line at both ends to where the ground is even: (line, start height, end height).
+
+        up: look for the ground a bridge rests on, otherwise for that of a road below."""
         def firm(p, q):
             d = (p - q) / (np.linalg.norm(p - q) or 1)
-            h = [float(self.terrain.h(*(p + d * k))) for k in range(26)]
-            k = max((k for k in range(1, 26) if abs(h[k] - h[k - 1]) > .1), default=0)
-            return p + d * k, h[k]
+            h = [float(self.terrain.h(*(p + d * k))) for k in range(41)]
+            steep = [abs(a - b) > .1 for a, b in zip(h, h[1:])]
+            # first stretch of 6 m without a slope; go on only if there is a clearly better one, as from
+            # a riverside path up to the street (or from the embankment down to the road below)
+            even = [k for k in range(35) if not any(steep[k:k + 6])] or [max((k + 1 for k in range(40) if steep[k]), default=0)]
+            best = even[0]
+            for k in even:
+                if (h[k] - h[best] if up else h[best] - h[k]) > 1:
+                    best = k
+            return p + d * best, h[best]
         c = np.array(l.coords)
         (a, ha), (b, hb) = firm(c[0], c[1]), firm(c[-1], c[-2])
         return (LineString([a, *c, b]), ha, hb) if math.isfinite(ha) and math.isfinite(hb) else None
@@ -607,7 +635,7 @@ class Bridges:
         return [LineString(e).buffer(half, cap_style="flat") for e in (l.coords[:2], l.coords[-2:]) if math.dist(*e) > .5]
 
     def _strip(self, l, half):
-        axis = self._axis(l)
+        axis = self._axis(l, False)
         return axis and (unary_union([l.buffer(half, cap_style="flat"), *self._ends(axis[0], half)]).buffer(.05), [axis])
 
     def _deck(self, poly, lines, tram):
@@ -620,6 +648,8 @@ class Bridges:
         longest = max(l.length for l, _, _ in axes)
         half = min(20, poly.area / longest / 2)
         ends = [e for l, _, _ in axes if l.length > longest / 2 for e in self._ends(l, half)]
+        if tram:                 # no gap on the track where the bridge ends at an angle
+            ends += [l.buffer(3, cap_style="flat") for l, _, _ in axes]
         self.decks.append((unary_union([poly, *ends]).buffer(.05), axes))
         self.carries.append(tram)
 
@@ -855,10 +885,10 @@ def ground_layers(shapes, tree, cx, cy, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: 12, 16 to 21, 29)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day lines)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or ["12", "16", "17", "18", "19", "20", "21", "29"])]
+    routes = [r.split(":") for r in (args.route or ["12", "14", "16", "17", "18", "19", "20", "21", "23", "25", "27", "28", "29"])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
 

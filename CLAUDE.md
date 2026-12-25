@@ -25,7 +25,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   and rebuild the data.
 - Chunks are gzip files unpacked in the page, so the web server needs no configuration.
 - The tram's position is a pure function of time (`web/src/ride.ts`), planned from the timetable.
-- The track comes from the OSM route relation, checked against the MVG shape, smoothed with a spline.
+- The track comes from the OSM route relation, checked against the MVG shape, smoothed with a spline. Line 29 has no
+  relation: it uses the MVG shape, and where that leaves the mapped rails, the track of another line (`repair()`).
 - Bridges and underpasses (`Bridges` in `tools/build_data.py`). DGM1 has no bridges and LoD2 models them as solid
   blocks (function code 53001).
   - Tram on the bridge: own deck between the abutments, LoD2 block removed. OSM sometimes tags only a tunnel for what
@@ -33,12 +34,14 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Bridge above the tram: no own deck, LoD2 block thinned to a slab, ground below levelled.
   - Road tagged as a tunnel below the tram, while DGM1 shows an open trench: the tram gets a deck (`passages`).
   - DGM1 can leave cones of earth on roads below a bridge; roads there are levelled too.
+  - Ends of decks and strips are searched on the terrain (`_axis`): decks take the higher even ground, dug-out strips the lower.
+  - Stairs and shafts beside the track leave holes below the rails; `_fill_holes()` closes them.
   - No parapet where another deck runs alongside.
   - Tram in an underpass (`tunnel=yes`): DGM1 shows the embankment on top, so it is dug out and gets a lid.
   - Other buildings across the track are opened up to a clear height.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
-- Lines are built together, so shared chunks exist once; the default of `--route` lists all lines built so far.
+- Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -61,6 +64,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Street View button: a plain link with position and viewing direction, no API key, pauses the ride.
 - 2026-12-25: Lines 16, 17 and 18 added (8 rides, 931 chunks, 36.4 MB). Timetable step reads `stop_times.txt` in two
   passes (70 MB of memory instead of 6 GB). All 13 day lines are estimated at about 64 MB.
+- 2026-12-25: Start page: choose the line, then direction and stop. All 13 day lines built (12, 14, 16 to 21, 23, 25, 27
+  to 29: 26 rides, 1571 chunks, 59.3 MB). Night lines are not included.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
-some side tracks have kinks; only tested in Chrome; only lines 16 to 19 have been built.
+some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
+changes when lines are added.

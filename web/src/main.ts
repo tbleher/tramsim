@@ -88,7 +88,7 @@ async function board(i: number, at = 0, stop = 0) {
     setPaused(false)
     setRate(1)
     $('badge').textContent = data.line
-    document.documentElement.style.setProperty('--line', data.color)
+    paintBadge($('badge'), data.color)
     $('start').hidden = true
     $('hud').hidden = false
     $('message').textContent = ''
@@ -241,6 +241,15 @@ addEventListener('keydown', e => {
 })
 
 // ---------------------------------------------------------------- start
+/** Line number on the line's colour; some official colours are light, line 28 is white. */
+function paintBadge(e: HTMLElement, color: string) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
+  const light = .299 * r + .587 * g + .114 * b
+  e.style.background = color
+  e.style.color = light > 150 ? 'var(--ink)' : '#fff'
+  e.style.boxShadow = light > 240 ? 'inset 0 0 0 1px #8a969e' : ''
+}
+
 /** Start page: show the rides of one line, one per direction. */
 function chooseLine(name: string) {
   for (const b of $('lines').children) b.setAttribute('aria-pressed', String(b.textContent === name))
@@ -280,7 +289,7 @@ async function init() {
   $('lines').replaceChildren(...names.map(name => {
     const b = document.createElement('button')
     b.className = 'badge'
-    b.style.background = index.lines.find(l => l.line === name)!.color
+    paintBadge(b, index.lines.find(l => l.line === name)!.color)
     b.textContent = name
     b.setAttribute('aria-label', `Linie ${name}`)
     b.onclick = () => chooseLine(name)
