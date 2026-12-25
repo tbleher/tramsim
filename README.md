@@ -46,12 +46,19 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 
 Links can start a ride directly: `#line=0&t=120&view=seat` (views: `cab`, `seat`, `outside`).
 
-## Data sources
+## Data sources and licences
 
-- Buildings and terrain: Bayerische Vermessungsverwaltung, www.geodaten.bayern.de
-- Map: © OpenStreetMap contributors, ODbL
-- Timetable: MVG (GTFS)
-- Sign letters: Noto Sans, SIL Open Font License 1.1
+Checked on 2026-12-25 at the publishers:
 
-**Before publishing:** confirm on the Bavarian OpenData portal that LoD2 and DGM1 are CC BY and not CC BY-ND (which
-rules out sharing converted data), and check the terms of the MVG feed.
+| Data | Licence | Where it is stated |
+|---|---|---|
+| Buildings (LoD2), terrain (DGM1): Bayerische Vermessungsverwaltung | CC BY 4.0 | [product list](https://geodaten.bayern.de/opengeodata/json/opengeodata_datensaetze.json) (`produkt_lizenz`), [FAQ](https://www.geodaten.bayern.de/odd/m/3/html/faq.html) |
+| Timetable: MVG | CC BY 4.0 | [Open Data München](https://opendata.muenchen.de/dataset/mvg-fahrplandaten-solldaten) |
+| Map: OpenStreetMap contributors | ODbL 1.0 | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| three.js | MIT | `web/node_modules/three/LICENSE` |
+| Noto Sans (sign letters) | SIL OFL 1.1 | font file |
+
+Publishing, also commercially, is allowed if the credits stay visible: the footer of the page and
+`web/public/lizenzen.html`. ODbL is share-alike: the data derived from OpenStreetMap in the chunk files stays under ODbL,
+and anyone who uses the published page may ask for that data or for the method used to make it. Publishing this repository,
+or at least `tools/`, answers that.
