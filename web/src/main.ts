@@ -1,10 +1,12 @@
 import * as THREE from 'three'
+import { Atmosphere } from './atmosphere.ts'
 import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
+import { DAYS, departure, munichNow, nextTrip, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -13,40 +15,23 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const params = new URLSearchParams(location.hash.slice(1))    // #line=0&t=120&view=seat starts a ride directly
 
 // ---------------------------------------------------------------- scene
-const HAZE = '#d3dfe6'
 const canvas = $<HTMLCanvasElement>('view')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 renderer.shadowMap.autoUpdate = false                  // every other frame is enough, see frame()
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(HAZE)
-scene.fog = new THREE.Fog(HAZE, 220, 640)
 const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
-scene.add(new THREE.HemisphereLight('#f1f1ef', '#b9aa98', 2.2))
-const sun = new THREE.DirectionalLight('#fff0d6', 2.3), SUN = new THREE.Vector3(-90, 150, 80)
-sun.castShadow = true
-sun.shadow.mapSize.set(2048, 2048)
-Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 420 })
-sun.shadow.normalBias = .12
-sun.shadow.bias = -.0004
-scene.add(sun, sun.target)
-
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 24, 16), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { low: { value: new THREE.Color(HAZE) }, high: { value: new THREE.Color('#6fa3cf') } },
-  vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `uniform vec3 low, high; varying float h;
-    void main() { gl_FragColor = vec4(mix(low, high, smoothstep(.03, .6, h)), 1.);
-    #include <colorspace_fragment>
-    }`,
-}))
-sky.renderOrder = -1
-scene.add(sky)
 
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
+// The season is that of today; #date=2027-06-21 shows another one.
+const today = munichNow(), asked = new Date(params.get('date') ?? NaN)
+const air = new Atmosphere(scene, tram, isNaN(asked.getTime()) ? today.date : asked)
+let fixed = Number(params.get('light')) || 0           // #light=17.5 keeps the light of 17:30, for pictures
+air.setTime(today.time)
+scene.add(air.root)
 
 // ---------------------------------------------------------------- state
 let index: Index, world: World
@@ -71,7 +56,7 @@ async function getJson<T>(file: string, query = ''): Promise<T> {
 }
 
 let boarding = false
-async function board(i: number, at = 0, stop = 0) {
+async function board(i: number, at = 0, stop = 0, trip?: Trip) {
   if (boarding) return
   boarding = true
   const info = index.lines[i]
@@ -79,11 +64,12 @@ async function board(i: number, at = 0, stop = 0) {
     $('message').textContent = 'Einsteigen …'
     const data = await getJson<LineData>(info.file, `?v=${index.version}`)
     if (signs) { scene.remove(signs); disposeSigns(signs) }
-    ride = new Ride(data)
+    ride = new Ride(trip ? withTrip(data, trip) : data)
     signs = makeSigns(ride)
     if (lights) { scene.remove(lights.root); lights.dispose() }
     lights = new TrafficLights(ride)
     scene.add(signs, lights.root)
+    air.setRide(ride)
     tram.setLine(data.line, data.headsign)
     tram.root.visible = true
     t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
@@ -187,18 +173,21 @@ function frame(now: number) {
     const st = ride.at(t), here = ride.point(st.s)
     const ahead = dist.map(d => ride!.point(Math.min(st.s + d, ride!.length)))
     world.update(here, ahead)
-    if (waiting && world.progress(here) === 1) waiting = false
+    if (waiting && world.progress(here) === 1) {
+      waiting = false
+      air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
+    }
     tram.place(ride, st.s)
     lights?.update(t)
     placeCamera()
-    if ((odd = !odd)) {
-      sun.target.position.set(here.x, here.z, -here.y)
-      sun.position.copy(sun.target.position).add(SUN)
-      renderer.shadowMap.needsUpdate = true
+    air.setTime(fixed ? fixed * 3600 : ride.start + t)
+    if ((odd = !odd) || !air.shadows) {
+      air.follow(ride, st.s)
+      renderer.shadowMap.needsUpdate = air.shadows
     }
     updateHud(ride)
   }
-  sky.position.copy(camera.position)
+  air.centre(camera)
   renderer.render(scene, camera)
   requestAnimationFrame(frame)
 }
@@ -255,11 +244,16 @@ function paintBadge(e: HTMLElement, color: string) {
   e.style.boxShadow = light > 240 ? 'inset 0 0 0 1px #8a969e' : ''
 }
 
+let wish = 0                          // time of day the passenger wants to leave, s
+let refresh: (() => void)[] = []      // the cards on show, to be called when the day changes
+
 /** Start page: show the rides of one line, one per direction. */
 function chooseLine(name: string) {
+  refresh = []
   for (const b of $('lines').children) b.setAttribute('aria-pressed', String(b.textContent === name))
   $('rides').replaceChildren(...index.lines.flatMap((l, i) => l.line === name ? [rideCard(l, i)] : []))
 }
+/** One direction: where to get on, and which departure. */
 function rideCard(l: Index['lines'][number], i: number) {
   const b = document.createElement('button'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
   b.className = 'ride'
@@ -268,14 +262,49 @@ function rideCard(l: Index['lines'][number], i: number) {
   text.append(s)
   m.textContent = `${l.minutes} Min.`
   b.append(text, m)
-  // where to get on; the last stop is not offered
-  const card = document.createElement('div'), label = document.createElement('label'), pick = document.createElement('select')
+  const card = document.createElement('div'), pick = document.createElement('select'), when = document.createElement('select')
   card.className = 'card'
-  pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))
-  label.append('Einstieg', pick)
-  card.append(b, label)
-  b.onclick = () => board(i, 0, Number(pick.value))
+  const field = (name: string, e: HTMLElement) => {
+    const label = document.createElement('label'), title = document.createElement('span')
+    title.textContent = name
+    label.append(title, e)
+    return label
+  }
+  pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))      // the last stop is not offered
+  card.append(b, field('Einstieg', pick), field('Abfahrt', when))
+
+  let table: Timetable | null = null, list: Trip[] = []
+  const show = () => {
+    const stop = Number(pick.value), t = list[Number(when.value)]
+    if (t) m.textContent = `${Math.round((t.times[t.times.length - 2] - t.times[2 * stop + 1]) / 60)} Min.`
+  }
+  const fill = (chosen?: number) => {
+    if (!table) return
+    const stop = Number(pick.value)
+    list = trips(table, Number($<HTMLSelectElement>('day').value))
+    when.replaceChildren(...list.map((t, k) => new Option(clock(departure(t, stop)), String(k))))
+    if (!list.length) when.append(new Option('fährt an diesem Tag nicht'))
+    b.disabled = when.disabled = !list.length
+    if (list.length) when.value = String(chosen ?? nextTrip(list, stop, wish))
+    show()
+  }
+  when.append(new Option('…'))
+  when.disabled = true
+  getTimes(l.times).then(t => { table = t; fill() }, () => when.replaceChildren(new Option('Fahrplan nicht geladen')))
+  pick.onchange = () => fill(list.length ? Number(when.value) : undefined)                 // same tram, other stop
+  when.onchange = () => { wish = departure(list[Number(when.value)], Number(pick.value)); show() }
+  refresh.push(() => fill())
+  b.onclick = () => board(i, 0, Number(pick.value), list[Number(when.value)])
   return card
+}
+const loaded = new Map<string, Promise<Timetable>>()
+function getTimes(file: string) {
+  let p = loaded.get(file)
+  if (!p) {
+    loaded.set(file, p = getJson<Timetable>(file, `?v=${index.version}`))
+    p.catch(() => loaded.delete(file))
+  }
+  return p
 }
 
 async function init() {
@@ -300,6 +329,11 @@ async function init() {
     b.onclick = () => chooseLine(name)
     return b
   }))
+  const now = today, day = $<HTMLSelectElement>('day')
+  wish = now.time
+  day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))
+  day.value = String(now.day)
+  day.onchange = () => refresh.forEach(f => f())
   chooseLine(names[0])
   const direct = Number(params.get('line') ?? NaN)
   if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
@@ -309,5 +343,6 @@ init()
 // for tests and curiosity in the console
 Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
+  set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },
   get stats() { return world?.stats }, get draw() { return { ...renderer.info.render, ...renderer.info.memory } } } })

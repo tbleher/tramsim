@@ -11,13 +11,14 @@ TO ("--route 19") the whole line is built.
 
 Downloads are cached in raw/. Output goes to web/public/data/:
     index.json              lines, chunk list, coordinate origin
-    line_<n>_<dir>.json     track path, stops, timetable
+    line_<n>_<dir>.json     track path, stops, traffic lights
+    times_<n>_<dir>.json    all departures of a week and a public holiday
     c_<cx>_<cy>.bin         one 250 m square (gzip), format: see write_chunk()
 
 Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
 z = height. The client maps them to three.js as (x, z, -y).
 """
-import argparse, collections, concurrent.futures as cf, csv, functools, gzip, hashlib, io, json, math
+import argparse, collections, concurrent.futures as cf, csv, datetime, functools, gzip, hashlib, io, json, math
 import pickle, random, shutil, struct, sys, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from xml.etree.ElementTree import iterparse
@@ -143,31 +144,28 @@ def load_gtfs(lines):
     for t in rows("trips.txt"):
         if t["route_id"] in routes:
             key = routes[t["route_id"]]["route_short_name"], t["direction_id"]
-            trips[t["trip_id"]] = key, t["shape_id"], t["route_id"]
+            trips[t["trip_id"]] = key, t["shape_id"], t["route_id"], t["service_id"]
             use[key][t["shape_id"]] += 1
     shape_of = {k: c.most_common(1)[0][0] for k, c in use.items()}
     chosen = set(shape_of.values())
 
-    # stop_times.txt is huge: read it twice instead of keeping all trips in memory
-    def stop_times(wanted):
-        with z.open("stop_times.txt") as f:
-            r = csv.reader(io.TextIOWrapper(f, "utf-8-sig"))
-            head = next(r)
-            cols = [head.index(c) for c in ("trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time")]
-            for row in r:
-                if row[cols[0]] in wanted:
-                    yield [row[c] for c in cols]
-    first = {}
-    for trip, seq, _, _, dep in stop_times({i for i, (key, shape, _) in trips.items() if shape == shape_of[key]}):
-        if trip not in first or int(seq) < first[trip][0]:
-            first[trip] = int(seq), dep
-    best = {}
-    for trip, (_, dep) in first.items():
-        rank = abs(secs(dep) - 12 * 3600), trip
-        best[trips[trip][0]] = min(best.get(trips[trip][0], rank), rank)
+    # stop_times.txt is huge (all buses): keep only the trams, as small tuples
     times = collections.defaultdict(list)
-    for trip, seq, stop, arr, dep in stop_times({trip for _, trip in best.values()}):
-        times[trip].append((int(seq), stop, secs(arr), secs(dep)))
+    with z.open("stop_times.txt") as f:
+        r = csv.reader(io.TextIOWrapper(f, "utf-8-sig"))
+        head = next(r)
+        trip_, seq_, stop_, arr_, dep_ = (head.index(c) for c in ("trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time"))
+        for row in r:
+            if row[trip_] in trips:
+                times[row[trip_]].append((int(row[seq_]), sys.intern(row[stop_]), secs(row[arr_]), secs(row[dep_])))
+    for v in times.values():
+        v.sort()
+    best = {}
+    for trip, v in times.items():
+        key, shape, *_ = trips[trip]
+        if shape == shape_of[key]:
+            rank = abs(v[0][3] - 12 * 3600), trip
+            best[key] = min(best.get(key, rank), rank)
     stops = {s["stop_id"]: s for s in rows("stops.txt")}
     shapes = collections.defaultdict(list)
     for r in rows("shapes.txt"):
@@ -182,10 +180,81 @@ def load_gtfs(lines):
             "shape": np.array([TO_UTM.transform(x, y) for _, x, y in sorted(shapes[sid])]),
             "stops": [{"name": stops[i]["stop_name"], "arr": arr, "dep": dep,
                        "xy": TO_UTM.transform(float(stops[i]["stop_lon"]), float(stops[i]["stop_lat"]))}
-                      for _, i, arr, dep in sorted(times[trip])],
+                      for _, i, arr, dep in times[trip]],
         }
         out[line, d]["headsign"] = out[line, d]["stops"][-1]["name"]
+
+    # all trips along exactly this route, for each kind of day
+    runs = running_days(rows)
+    named = lambda trip: [stops[i]["stop_name"] for _, i, _, _ in times[trip]]
+    for line in {l for l, _ in out}:
+        fit = {d: [t for t, (key, *_) in trips.items() if key == (line, d) and named(t) == [s["name"] for s in out[line, d]["stops"]]]
+               for l, d in out if l == line}
+        service = collections.Counter(trips[t][3] for v in fit.values() for t in v)
+        dates = typical_days(runs, service)
+        for d, v in fit.items():
+            out[line, d]["days"] = [sorted((times[t] for t in v if day and trips[t][3] in runs[day]), key=lambda x: x[0][3]) for day in dates]
+        log(f"line {line}: week of {dates[0]}, holiday {dates[7]}, trips per day {[sum(len(out[line, d]['days'][k]) for d in fit) for k in range(8)]}")
     return out
+
+
+def running_days(rows):
+    """{date: ids of the services running}"""
+    runs, names = collections.defaultdict(set), ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    parse = lambda t: datetime.datetime.strptime(t, "%Y%m%d").date()
+    for c in rows("calendar.txt"):
+        day, last = parse(c["start_date"]), parse(c["end_date"])
+        while day <= last:
+            if c[names[day.weekday()]] == "1":
+                runs[day].add(c["service_id"])
+            day += datetime.timedelta(1)
+    for c in rows("calendar_dates.txt"):
+        (runs[parse(c["date"])].add if c["exception_type"] == "1" else runs[parse(c["date"])].discard)(c["service_id"])
+    return runs
+
+
+def holidays(year):
+    """Public holidays in Munich, without Christmas and New Year, which have timetables of their own."""
+    a, b, c = year % 19, year // 100, year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    easter = datetime.date(year, (h + l - 7 * m + 114) // 31, (h + l - 7 * m + 114) % 31 + 1)
+    return [easter + datetime.timedelta(k) for k in (-2, 1, 39, 50, 60)] + [datetime.date(year, m, d) for m, d in ((1, 6), (5, 1), (8, 15), (10, 3), (11, 1))]
+
+
+def typical_days(runs, service):
+    """Dates standing for Monday to Sunday and a public holiday (None if the timetable has none).
+
+    The timetable changes with building sites and school holidays: take the first of the weeks with most trips."""
+    count = lambda day: sum(service[s] for s in runs.get(day, ()))
+    off = {h for y in {d.year for d in runs} for h in holidays(y)}
+    regular = lambda day: day not in off and (day.month, day.day) != (1, 1) and (day.month != 12 or day.day < 24)
+    week = lambda monday: [monday + datetime.timedelta(k) for k in range(7)]
+    weeks = [week(d) for d in sorted(runs) if d.weekday() == 0 and all(x in runs and regular(x) for x in week(d))]
+    if not weeks:
+        sys.exit("The timetable does not contain a full week without holidays")
+    best = max(weeks, key=lambda w: (sum(map(count, w)), -w[0].toordinal()))
+    free = [d for d in sorted(off) if d in runs]
+    return best + [max(free, key=lambda d: (count(d), -d.toordinal())) if free else None]
+
+
+def timetable(trip, first, n):
+    """All departures of a ride for the browser, see Timetable in web/src/timetable.ts; n stops from the first one on."""
+    profiles, lists, days = [], [], []
+    for day in trip["days"]:
+        l = []
+        for t in day:
+            part = t[first:first + n]
+            start = part[0][3]
+            profile = [v - start for _, _, arr, dep in part for v in (arr, dep)]
+            if profile not in profiles:
+                profiles.append(profile)
+            l.append([start, profiles.index(profile)])
+        if l not in lists:
+            lists.append(l)
+        days.append(lists.index(l))
+    return {"profiles": profiles, "lists": lists, "days": days}
 
 
 # ---------------------------------------------------------------- track path
@@ -1285,6 +1354,10 @@ def main():
                 "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
                 "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])],
                 "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in crossing]}
+        plan = f"times_{line}_{d}.json"
+        info["times"] = plan
+        first = trip["stops"].index(p["stops"][0])
+        (new / plan).write_text(json.dumps(timetable(trip, first, len(p["stops"])), separators=(",", ":")))
         (new / name).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
         lines.append(info)
     version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]

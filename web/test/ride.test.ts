@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { departure, isHoliday, munichNow, nextTrip, trips, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
+import { lightAt, sunAt, windowsAt } from '../src/daylight.ts'
 import { LightPlan, type CarState } from '../src/lights.ts'
 import { Ride, type LineData } from '../src/ride.ts'
 
@@ -61,6 +63,30 @@ test('map positions convert to latitude and longitude', () => {
   assert.equal(q.get('heading'), '-88')               // west on the grid
 })
 
+test('the start page knows the day and time in Munich', () => {
+  const clock = (d: Date) => { const n = munichNow(d); return [n.day, n.time] }
+  assert.deepEqual(clock(new Date('2027-02-02T07:30:00Z')), [1, 8.5 * 3600])
+  assert.deepEqual(clock(new Date('2027-07-06T07:30:00Z')), [1, 9.5 * 3600])       // summer time
+  assert.deepEqual(clock(new Date('2027-02-07T00:15:00Z')), [5, 25.25 * 3600])     // Sunday 1:15 is still Saturday night
+  assert.equal(munichNow(new Date('2026-12-25T12:00:00Z')).day, 7)
+  const holidays = (y: number) => Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(y, 0, i + 1))).filter(isHoliday).map(d => d.toISOString().slice(5, 10))
+  assert.deepEqual(holidays(2027), ['01-01', '01-06', '03-26', '03-29', '05-01', '05-06', '05-17', '05-27', '08-15', '10-03', '11-01', '12-25', '12-26'])
+})
+
+test('the sun rises and sets when it should', () => {
+  // published times for Munich, within a few minutes: the upper edge of the sun is at the horizon at -0.83 degrees
+  for (const [day, clock] of [['2026-12-21', 8 + 1 / 60], ['2026-12-21', 16 + 22 / 60], ['2027-06-21', 5 + 13 / 60], ['2027-06-21', 21 + 17 / 60]] as const)
+    assert.ok(Math.abs(sunAt(new Date(day), clock * 3600).elevation + .83) < .7, `${day} ${clock}: ${sunAt(new Date(day), clock * 3600).elevation}`)
+  const noon = sunAt(new Date('2027-06-21'), 13.25 * 3600)
+  assert.ok(Math.abs(noon.elevation - 65.3) < .3 && Math.abs(noon.azimuth - 180) < 3)
+  assert.ok(sunAt(new Date('2027-06-21'), 8 * 3600).azimuth < 100)
+  for (let h = 0; h < 27; h += .1) {                  // light changes smoothly all day
+    assert.ok(Math.abs(windowsAt(h * 3600) - windowsAt((h + .1) * 3600)) < .05)
+    const e = -20 + h * 3, a = lightAt(e), b = lightAt(e + .1)
+    assert.ok(Math.abs(a.ambient - b.ambient) < .1 && Math.abs(a.strength - b.strength) < .1 && Math.abs(a.low[0] - b.low[0]) < 5)
+  }
+})
+
 const dir = new URL('../public/data/', import.meta.url)
 const real = existsSync(new URL('index.json', dir)) ? false : 'no data built'
 test('built lines run to time and stay on the ground', { skip: real }, () => {
@@ -73,6 +99,26 @@ test('built lines run to time and stay on the ground', { skip: real }, () => {
     for (let s = 5; s < r.length - 5; s += 5) {
       const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
       assert.ok(Math.abs(slope) < .09, `${l.file}: slope ${slope} at ${s}`)
+    }
+  }
+})
+test('every departure of the week can be driven', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  for (const l of index.lines) {
+    const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
+    assert.equal(table.days.length, 8)
+    const seen = new Set<number[]>()
+    for (let day = 0; day < 8; day++) {
+      const list = trips(table, day)
+      assert.ok(list.length > 20, `${l.file}: only ${list.length} trips on day ${day}`)
+      assert.equal(nextTrip(list, 3, departure(list[5], 3) - 1), 5)
+      for (const t of list) {
+        assert.equal(t.times.length, 2 * data.stops.length)
+        if (seen.has(t.times)) continue               // same running times, other hour
+        seen.add(t.times)
+        const r = new Ride(withTrip(data, t)), late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
+        assert.ok(Math.max(...late) < 90, `${l.file}: late by ${Math.max(...late)} s`)
+      }
     }
   }
 })
@@ -119,8 +165,9 @@ test('nothing stands in the way of the tram', { skip: real }, () => {
 test('traffic lights always let the tram pass and never jump', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), LEN = 33.4
   const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
-  for (const l of index.lines) {
-    const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8'))), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
+  for (const l of index.lines) for (const early of [false, true]) {
+    const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
+    const r = new Ride(early ? withTrip(data, trips(table, 0)[0]) : data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
     assert.ok(lights.length > 3, l.file)
     lights.forEach((x, i) => { if (i) assert.ok(x.s > lights[i - 1].s, `${l.file}: signals out of order`) })
     // a waiting tram has its signal ahead of it

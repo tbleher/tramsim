@@ -55,6 +55,19 @@ parts if no data was built. After changes to rendering, also look at screenshots
   crossings of the current line have them. OSM knows where lights exist; posts and sides are derived from the roads.
   `web/src/lights.ts` computes their state purely from the ride time: they follow the tram, which never waits at one.
   Pedestrian lights are left out on purpose. `web/src/lightposts.ts` draws them.
+- Departures: `times_*.json` per ride holds all trips for Monday to Sunday and "Feiertag" (`timetable()`; read by
+  `web/src/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
+  regular week with most trips along the built route, because building sites change the timetable. Only trips over
+  exactly the built route are offered; short runs and diversions are left out. Times after midnight belong to the day
+  before and count beyond 24 h. The holiday rules exist twice: `holidays()` in Python and `isHoliday()` in the client.
+  The times in `line_*.json` (the trip nearest noon) are only used with `#line=`.
+- Light: `web/src/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and
+  `web/src/atmosphere.ts` (sky, fog, sun, lamps). The season is that of today, whatever weekday is chosen.
+  - Sun with shadows and lamps are never on together, to spare the graphics card; the switch is at sunset.
+  - Windows are drawn by the wall shader (`withWindows`) in a fixed grid, only at night; the data has no windows.
+  - Street lamps are invented: one every 32 m above the track; only the 8 nearest are real lights.
+  - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
+  - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -76,6 +89,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   to 29: 26 rides, 1571 chunks, 59.3 MB). Night lines are not included.
 - 2026-12-25: Street name signs (687 posts, 1531 plates).
 - 2026-12-25: Tram signals and car traffic lights.
+- 2026-12-25: Choice of day (Monday to Sunday, Feiertag) and departure; the default is the next tram in Munich time.
+- 2026-12-25: Light follows the time of day and season: dusk, night, lit windows, street lamps, headlight.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning

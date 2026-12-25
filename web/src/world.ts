@@ -1,6 +1,7 @@
 // Keeps the part of the city around the tram in memory: loads ahead, drops behind.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { withWindows } from './atmosphere.ts'
 import type { Index, StreetSign } from './format.ts'
 import { StreetSigns } from './streetsigns.ts'
 import type { ChunkData, Mesh, Reply, Request } from './worker.ts'
@@ -26,9 +27,9 @@ export class World {
   private workers: Worker[]
   private inbox: Reply[] = []
   private mat = {
-    building: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    building: withWindows(new THREE.MeshLambertMaterial({ vertexColors: true })),
     rail: new THREE.MeshLambertMaterial({ color: '#a3a9ae', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }),
-    wire: new THREE.LineBasicMaterial({ color: '#3b3f45' }),
+    wire: new THREE.LineBasicMaterial({ color: '#24272b' }),
     stone: new THREE.MeshLambertMaterial({ color: '#b9ab93', side: THREE.DoubleSide }),
     tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
   }
