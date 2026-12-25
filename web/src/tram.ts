@@ -1,6 +1,7 @@
 // The train: motor car and trailer, two halves each, placed on the track.
 import * as THREE from 'three'
-import { buildBogie, buildHalf, buildSigns, HALF_LENGTH, type HalfSpec } from './ptype.ts'
+import { driverGeometry } from './driver.ts'
+import { buildBogie, buildHalf, buildSigns, HALF_LENGTH, saloonBehindCab, type HalfSpec } from './ptype.ts'
 import { TRAM_LENGTH } from './traffic.ts'
 import type { Track } from './ride.ts'
 
@@ -19,6 +20,7 @@ let parts: { halves: THREE.Group[]; bogie: THREE.Group } | undefined
 export class Tram {
   readonly root = new THREE.Group()
   readonly sections: THREE.Group[] = []
+  readonly driver = new THREE.Mesh(driverGeometry(0), saloonBehindCab)
   private bogies: THREE.Group[] = []
   private signs: THREE.Group[] = []
 
@@ -28,8 +30,13 @@ export class Tram {
       this.sections.push(h.clone())
       this.bogies.push(parts.bogie.clone())
     }
+    this.driver.castShadow = this.driver.receiveShadow = true
+    this.sections[0].add(this.driver)
     this.root.add(...this.sections, ...this.bogies)
   }
+
+  /** Another person at the controls. */
+  setDriver(n: number) { this.driver.geometry = driverGeometry(n) }
 
   setLine(line: string, destination: string) {
     for (const g of this.signs) {

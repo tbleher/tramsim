@@ -93,6 +93,7 @@ export class OtherTrams {
       this.root.add(p.tram.root)
     }
     if (p.line !== line) p.tram.setLine(this.index.lines[line].line, this.index.lines[line].headsign)
+    p.tram.setDriver(i + 1)
     p.line = line
     p.used = i
     p.tram.root.visible = true

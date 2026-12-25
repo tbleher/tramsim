@@ -185,7 +185,9 @@ const lit = (from: number) => {
   }
   return m
 }
-const saloon = lit(-9), saloonBehindCab = lit(-1.7)
+const saloon = lit(-9)
+/** Also for the driver. */
+export const saloonBehindCab = lit(-1.7)
 const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
 const glass = new THREE.MeshPhongMaterial({ color: '#4d6570', transparent: true, opacity: .2, specular: '#4a5458', shininess: 160, depthWrite: false, side: THREE.DoubleSide })
 

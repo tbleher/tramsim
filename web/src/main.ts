@@ -45,6 +45,7 @@ const look = { cab: [0, -.19], seat: [-.72, -.06], outside: [-2.6, .17] } as con
 
 function setView(v: View) {
   view = v
+  tram.driver.visible = v !== 'cab'                     // in the cab the passenger sits there
   ;[yaw, pitch] = look[v]
   for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v))
 }
@@ -350,7 +351,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

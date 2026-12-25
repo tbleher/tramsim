@@ -48,6 +48,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - The tram is a Munich P 3.16 with p 3.17 trailer (`web/src/ptype.ts`), modelled in code from published dimensions and
   photos. No photo, logo or coat of arms is copied; keep it that way. The body is a surface in (u, y), u running round the
   outline, with real window openings. Avoid three's `ShapeGeometry` on it: it drops points along curved parts.
+- Driver (`web/src/driver.ts`): modelled in code, six invented people, dark blue uniform without any emblem; not animated.
+  Hidden in our own tram in the cab view, where the camera is in the driver's place. Distant simple trams have none.
 - Street name signs (`street_signs()`, `web/src/streetsigns.ts`): names and crossings are from OSM, the positions are
   guessed: a free corner next to the kerbs, for crossings within 60 m of a line. They sit in the chunk header (`signs`);
   the client draws each chunk's names on one texture and keeps it only within about 200 m.
@@ -103,6 +105,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Light follows the time of day and season: dusk, night, lit windows, street lamps, headlight.
 - 2026-12-25: Other trams run to the timetable.
 - 2026-12-26: First published, without a link from the landing page.
+- 2026-12-26: Drivers in uniform.
 
 Known limits: other trams appear and vanish at the ends of their lines (no turning loops in the data); about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
