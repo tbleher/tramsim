@@ -1,5 +1,6 @@
 // Sky, haze, sun and the lamps in the street, for any time of the day.
 import * as THREE from 'three'
+import { SunLight } from 'three/addons/lights/SunLight.js'
 import { lampsAt, lightAt, sunAt, windowsAt } from './daylight.ts'
 import { cabin } from './ptype.ts'
 import type { Ride } from './ride.ts'
@@ -7,6 +8,7 @@ import type { Tram } from './tram.ts'
 
 const SPACING = 32, HEIGHT = 7.3      // street lamps hang from cross wires above the overhead line
 const LIT = 8, BEHIND = 48            // only the nearest lamps really light the street
+const SHADOWS = 600                   // m from the camera
 const BULB_ON = new THREE.Color('#ffe2ae'), BULB_OFF = new THREE.Color('#c9ccca')
 
 /** Shared by the shaders: strength of the windows, and the share that is lit. */
@@ -17,7 +19,7 @@ export class Atmosphere {
   private fog = new THREE.Fog('#d3dfe6', 220, 640)
   private back = new THREE.Color()
   private hemisphere = new THREE.HemisphereLight()
-  private sun = new THREE.DirectionalLight()
+  private sun = new SunLight()
   private toSun = new THREE.Vector3(0, 1, 0)
   private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private street = Array.from({ length: LIT }, () => new THREE.PointLight('#ffd9a0', 0, 60, 2))
@@ -33,9 +35,10 @@ export class Atmosphere {
     scene.fog = this.fog
     const { sun, head } = this
     sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 420 })
-    sun.shadow.normalBias = .12
-    sun.shadow.bias = -.0004
+    // Two shadow maps follow the view, a sharp one nearby and a coarse one up to this distance, where it fades out.
+    sun.shadow.camera.far = SHADOWS
+    sun.shadow.normalBias = .15
+    sun.shadow.bias = -.0002
     sun.castShadow = true
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
@@ -55,7 +58,7 @@ export class Atmosphere {
     head.position.set(0, 1.3, -4.4)
     head.target.position.set(0, -.6, -24)
     tram.sections[0].add(head, head.target)
-    this.root.add(this.hemisphere, sun, sun.target, this.sky, ...this.street)
+    this.root.add(this.hemisphere, sun, this.sky, ...this.street)
   }
 
   /** Lamps above the track of a ride. */
@@ -90,6 +93,7 @@ export class Atmosphere {
     set(this.sun.color, l.sun); this.sun.intensity = l.strength
     const h = Math.max(4, elevation) * Math.PI / 180, a = azimuth * Math.PI / 180       // no endless shadows
     this.toSun.set(Math.sin(a) * Math.cos(h), Math.sin(h), -Math.cos(a) * Math.cos(h))
+    this.sun.position.copy(this.toSun)                                             // only the direction counts
     // Either the sun or the lamps: the graphics card never has to handle both.
     this.switchTo(night)
     this.power = lampsAt(elevation)
@@ -122,9 +126,6 @@ export class Atmosphere {
 
   /** Moves sun and lamps along with the tram. */
   follow(ride: Ride, s: number) {
-    const p = ride.point(s)
-    this.sun.target.position.set(p.x, p.z, -p.y)
-    this.sun.position.copy(this.sun.target.position).addScaledVector(this.toSun, 190)
     if (!this.power) return
     const n = Math.floor(ride.length / SPACING), first = Math.ceil((s - BEHIND) / SPACING - .5)
     for (let i = first; i < first + LIT; i++) {

@@ -66,6 +66,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Light: `web/src/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and
   `web/src/atmosphere.ts` (sky, fog, sun, lamps). The season is that of today, whatever weekday is chosen.
   - Sun with shadows and lamps are never on together, to spare the graphics card; the switch is at sunset.
+  - The sun is three's `SunLight` add-on: two shadow maps that follow the view, up to 600 m (`SHADOWS`), fading out there.
+    Costs about 6 % of the frame rate compared with one map of 130 m around the tram, whose edge was visible on walls.
+  - Measure frame rates with one page at a time, alternating versions: other programs on the computer change them a lot.
   - Windows are drawn by the wall shader (`withWindows`) in a fixed grid, only at night; the data has no windows.
   - Street lamps are invented: one every 32 m above the track; only the 8 nearest are real lights.
   - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
@@ -106,6 +109,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Other trams run to the timetable.
 - 2026-12-26: First published, without a link from the landing page.
 - 2026-12-26: Drivers in uniform.
+- 2026-12-26: Shadows reach as far as the view.
 
 Known limits: other trams appear and vanish at the ends of their lines (no turning loops in the data); about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
