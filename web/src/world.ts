@@ -1,0 +1,217 @@
+// Keeps the part of the city around the tram in memory: loads ahead, drops behind.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Index } from './format.ts'
+import type { ChunkData, Mesh, Reply, Request } from './worker.ts'
+
+const LOAD = 620, DROP = 820          // m from the tram
+export const AHEAD = 900              // the way ahead is fetched earlier,
+const BESIDE = 420                    // this far to each side
+const PARALLEL = 6
+const RETRY_MS = 4000
+
+interface Chunk {
+  key: string; cx: number; cy: number; state: 'loading' | 'ready' | 'failed'; retryAt: number
+  group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
+}
+
+export class World {
+  readonly root = new THREE.Group()
+  bytes = 0
+  private chunks = new Map<string, Chunk>()
+  private known = new Map<string, [number, number, number]>()
+  private workers: Worker[]
+  private inbox: Reply[] = []
+  private mat = {
+    building: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    rail: new THREE.MeshLambertMaterial({ color: '#a3a9ae', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }),
+    wire: new THREE.LineBasicMaterial({ color: '#3b3f45' }),
+    stone: new THREE.MeshLambertMaterial({ color: '#b9ab93', side: THREE.DoubleSide }),
+    tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  }
+  private tree = treeGeometry()
+
+  constructor(private index: Index, private dir: string, private maxAnisotropy: number) {
+    for (const c of index.chunks) this.known.set(`${c[0]}_${c[1]}`, c)
+    this.workers = [0, 1].map(() => {
+      const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+      w.onmessage = (e: MessageEvent<Reply>) => this.inbox.push(e.data)
+      return w
+    })
+  }
+
+  private post(c: Chunk, m: Request) { this.workers[Math.abs(c.cx + c.cy) % 2].postMessage(m) }
+
+  private distance(c: { cx: number; cy: number }, x: number, y: number) {
+    const s = this.index.chunk
+    return Math.hypot(Math.max(c.cx * s - x, 0, x - (c.cx + 1) * s), Math.max(c.cy * s - y, 0, y - (c.cy + 1) * s))
+  }
+
+  /** here and ahead are track points in local metres; ahead covers the next AHEAD metres. */
+  update(here: { x: number; y: number }, ahead: { x: number; y: number }[]) {
+    // At most one finished item per frame, so uploads to the graphics card stay short.
+    const r = this.inbox.shift()
+    if (r) this.receive(r)
+
+    let loading = 0
+    const now = performance.now()
+    for (const c of this.chunks.values()) {
+      const d = this.distance(c, here.x, here.y)
+      if (d > DROP && !ahead.some(p => this.distance(c, p.x, p.y) < BESIDE + 100)) { this.drop(c); continue }
+      if (c.state === 'loading') loading++
+      if (c.state === 'failed' && now > c.retryAt) this.request(c)
+      const px = d < 130 ? 2048 : d < 350 ? 1024 : 512
+      // sharpen when close; only go back down once clearly further away
+      if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
+        c.asked = px
+        this.post(c, { op: 'paint', key: c.key, px })
+      }
+    }
+    if (loading >= PARALLEL) return
+    const want: [number, number, number][] = []
+    for (const [key, [cx, cy]] of this.known) {
+      if (this.chunks.has(key)) continue
+      let d = this.distance({ cx, cy }, here.x, here.y)
+      if (d > LOAD) {
+        const i = ahead.findIndex(p => this.distance({ cx, cy }, p.x, p.y) < BESIDE)
+        if (i < 0) continue
+        d = LOAD + i
+      }
+      want.push([d, cx, cy])
+    }
+    want.sort((a, b) => a[0] - b[0])
+    for (const [, cx, cy] of want.slice(0, PARALLEL - loading)) {
+      const c: Chunk = { key: `${cx}_${cy}`, cx, cy, state: 'loading', retryAt: 0, px: 0, asked: 0 }
+      this.chunks.set(c.key, c)
+      this.request(c)
+    }
+  }
+
+  /** Share of the chunks within r metres that are visible. */
+  progress(here: { x: number; y: number }, r = 350): number {
+    let n = 0, ok = 0
+    for (const [key, [cx, cy]] of this.known) if (this.distance({ cx, cy }, here.x, here.y) < r) {
+      n++
+      const c = this.chunks.get(key)
+      if (c?.px) ok++
+    }
+    return n ? ok / n : 1
+  }
+
+  get stats() {
+    const l = [...this.chunks.values()]
+    return { loaded: l.filter(c => c.state === 'ready').length, total: this.known.size, failed: l.filter(c => c.state === 'failed').length, bytes: this.bytes }
+  }
+
+  private request(c: Chunk) {
+    c.state = 'loading'
+    const url = new URL(`${this.dir}c_${c.key}.bin?v=${this.index.version}`, document.baseURI).href
+    this.post(c, { op: 'load', key: c.key, url, size: this.index.chunk, grid: this.index.grid, q: this.index.q, kinds: this.index.kinds })
+  }
+
+  private receive(r: Reply) {
+    const c = this.chunks.get(r.key)
+    if (r.op === 'paint') {
+      if (!c?.ground || c.asked !== r.px) return r.image.close()
+      const t = new THREE.Texture(r.image)
+      t.colorSpace = THREE.SRGBColorSpace
+      t.flipY = false
+      t.anisotropy = this.maxAnisotropy
+      t.onUpdate = () => r.image.close()
+      t.needsUpdate = true
+      c.ground.map?.dispose()
+      if (!c.ground.map) c.ground.needsUpdate = true
+      c.ground.map = t
+      c.px = r.px
+      c.group!.visible = true
+      return
+    }
+    if (!c || c.state !== 'loading') return
+    if (!r.data) {
+      console.warn('chunk failed, will retry:', r.error)
+      c.state = 'failed'
+      c.retryAt = performance.now() + RETRY_MS
+      return
+    }
+    this.bytes += this.known.get(c.key)![2]
+    c.state = 'ready'
+    this.build(c, r.data)
+  }
+
+  private build(c: Chunk, d: ChunkData) {
+    const g = c.group = new THREE.Group(), s = this.index.chunk
+    g.position.set(c.cx * s, d.base, -c.cy * s)
+    g.visible = false                                  // until its ground is painted
+    c.ground = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+    const add = (m: Mesh | undefined, mat: THREE.Material, cast: boolean, receive: boolean) => {
+      if (!m) return
+      const o = new THREE.Mesh(geometry(m), mat)
+      o.castShadow = cast; o.receiveShadow = receive
+      g.add(o)
+    }
+    add(d.terrain, c.ground, false, true)
+    add(d.deck, c.ground, true, true)
+    add(d.parapet, this.mat.stone, true, true)
+    add(d.buildings, this.mat.building, true, true)
+    add(d.rails, this.mat.rail, false, true)
+    if (d.wires) {
+      const w = new THREE.BufferGeometry()
+      w.setAttribute('position', new THREE.BufferAttribute(d.wires, 3))
+      g.add(new THREE.LineSegments(w, this.mat.wire))
+    }
+    if (d.trees) {
+      const n = d.trees.length / 4, o = new THREE.InstancedMesh(this.tree, this.mat.tree, n)
+      const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color()
+      for (let i = 0; i < n; i++) {
+        const [x, y, z, h] = d.trees.subarray(4 * i, 4 * i + 4), k = Math.abs(Math.sin(x * 12.9 + z * 78.2))
+        m.compose(new THREE.Vector3(x, y, z), rot.setFromAxisAngle(up, k * 6.28), new THREE.Vector3(h * (.85 + .3 * k), h, h * (.85 + .3 * k)))
+        o.setMatrixAt(i, m)
+        o.setColorAt(i, tint.setHSL(.24 + .05 * k, .1, .8 + .2 * k))
+      }
+      o.castShadow = o.receiveShadow = true
+      g.add(o)
+    }
+    this.root.add(g)
+  }
+
+  private drop(c: Chunk) {
+    this.chunks.delete(c.key)
+    this.post(c, { op: 'drop', key: c.key })
+    if (!c.group) return
+    this.root.remove(c.group)
+    c.group.traverse(o => {
+      if (o instanceof THREE.InstancedMesh) o.dispose()
+      else if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose()
+    })
+    c.ground?.map?.dispose()
+    c.ground?.dispose()
+  }
+}
+
+function geometry(m: Mesh) {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3))
+  if (m.uv) g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2))
+  if (m.color) g.setAttribute('color', new THREE.BufferAttribute(m.color, 3, true))
+  if (m.index) g.setIndex(new THREE.BufferAttribute(m.index, 1))
+  if (m.normal) g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3)); else g.computeVertexNormals()
+  return g
+}
+
+/** One tree, 1 m tall; instances scale it. */
+function treeGeometry() {
+  const paint = (g: THREE.BufferGeometry, bottom: string, top: string) => {
+    g = g.index ? g.toNonIndexed() : g
+    g.deleteAttribute('uv')
+    g.computeVertexNormals()
+    g.computeBoundingBox()
+    const p = g.attributes.position, { min, max } = g.boundingBox!, a = new THREE.Color(bottom), b = new THREE.Color(top), c = new THREE.Color()
+    const col = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i++) c.lerpColors(a, b, (p.getY(i) - min.y) / (max.y - min.y)).toArray(col, 3 * i)
+    return g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  }
+  const crown = new THREE.IcosahedronGeometry(.27, 1).scale(1, 1.25, 1).translate(0, .66, 0)
+  const second = new THREE.IcosahedronGeometry(.19, 1).translate(.13, .5, .08)
+  const trunk = new THREE.CylinderGeometry(.014, .022, .42, 5, 1, true).translate(0, .2, 0)
+  return mergeGeometries([paint(crown, '#4c7037', '#8bb058'), paint(second, '#4c7037', '#7da24f'), paint(trunk, '#5d4c3c', '#6d5a47')])
+}

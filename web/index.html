@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mit der Tram durch München</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1' width='10' height='12' rx='2' fill='%231c5fa8'/%3E%3Crect x='4.5' y='3' width='7' height='5' fill='%23fff'/%3E%3Cpath d='M4 15l1-2m7 2l-1-2' stroke='%23333'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="3D-Ansicht aus der Tram"></canvas>
+
+<main id="start">
+  <h1>Mit der Tram durch München</h1>
+  <p>Linie und Einstieg wählen, Platz nehmen. Die Stadt lädt während der Fahrt nach.</p>
+  <div id="lines"></div>
+  <p id="message" role="status"></p>
+</main>
+
+<section id="hud" hidden>
+  <div id="display">
+    <span id="badge"></span>
+    <div><small id="label"></small><strong id="next"></strong></div>
+    <ol id="upcoming"></ol>
+  </div>
+  <div id="controls">
+    <output id="clock"></output>
+    <output id="speed"></output>
+    <div class="group" id="views" role="group" aria-label="Ansicht">
+      <button data-view="cab">Fahrerstand</button><button data-view="seat">Sitzplatz</button><button data-view="outside">Außen</button>
+    </div>
+    <button id="pause">Pause</button>
+    <button id="rate" title="Zeitraffer" aria-label="Zeitraffer">1×</button>
+    <button id="skip">Nächster Halt</button>
+    <button id="leave">Aussteigen</button>
+  </div>
+  <p id="hint">Zum Umsehen ziehen</p>
+</section>
+
+<footer id="credits">
+  Karte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> ·
+  Gebäude und Gelände: <a href="https://geodaten.bayern.de">Bayerische Vermessungsverwaltung</a> ·
+  Fahrplan: MVG
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+import * as THREE from 'three'
+import type { Index } from './format.ts'
+import { Ride, type LineData } from './ride.ts'
+import { disposeSigns, makeSigns } from './signs.ts'
+import { Tram } from './tram.ts'
+import { AHEAD, World } from './world.ts'
+
+type View = 'cab' | 'seat' | 'outside'
+const DATA = 'data/'
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const params = new URLSearchParams(location.hash.slice(1))    // #line=0&t=120&view=seat starts a ride directly
+
+// ---------------------------------------------------------------- scene
+const HAZE = '#d3dfe6'
+const canvas = $<HTMLCanvasElement>('view')
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFShadowMap
+renderer.shadowMap.autoUpdate = false                  // every other frame is enough, see frame()
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(HAZE)
+scene.fog = new THREE.Fog(HAZE, 220, 640)
+const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
+scene.add(new THREE.HemisphereLight('#f1f1ef', '#b9aa98', 2.2))
+const sun = new THREE.DirectionalLight('#fff0d6', 2.3), SUN = new THREE.Vector3(-90, 150, 80)
+sun.castShadow = true
+sun.shadow.mapSize.set(2048, 2048)
+Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 420 })
+sun.shadow.normalBias = .12
+sun.shadow.bias = -.0004
+scene.add(sun, sun.target)
+
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 24, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { low: { value: new THREE.Color(HAZE) }, high: { value: new THREE.Color('#6fa3cf') } },
+  vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `uniform vec3 low, high; varying float h;
+    void main() { gl_FragColor = vec4(mix(low, high, smoothstep(.03, .6, h)), 1.);
+    #include <colorspace_fragment>
+    }`,
+}))
+sky.renderOrder = -1
+scene.add(sky)
+
+const tram = new Tram()
+tram.root.visible = false
+scene.add(tram.root)
+
+// ---------------------------------------------------------------- state
+let index: Index, world: World
+let ride: Ride | null = null, signs: THREE.Group | null = null
+let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
+let yaw = 0, pitch = 0, zoom = 26
+const look = { cab: [0, -.04], seat: [-.5, -.03], outside: [.22, .5] } as const
+
+function setView(v: View) {
+  view = v
+  ;[yaw, pitch] = look[v]
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v))
+}
+function setPaused(p: boolean) { paused = p; $('pause').textContent = p ? 'Weiter' : 'Pause' }
+function setRate(r: number) { rate = r; $('rate').textContent = `${r}×` }
+
+async function getJson<T>(file: string, query = ''): Promise<T> {
+  const res = await fetch(DATA + file + query)
+  if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`)
+  return res.json()
+}
+
+let boarding = false
+async function board(i: number, at = 0, stop = 0) {
+  if (boarding) return
+  boarding = true
+  const info = index.lines[i]
+  try {
+    $('message').textContent = 'Einsteigen …'
+    const data = await getJson<LineData>(info.file, `?v=${index.version}`)
+    if (signs) { scene.remove(signs); disposeSigns(signs) }
+    ride = new Ride(data)
+    signs = makeSigns(ride)
+    scene.add(signs)
+    tram.root.visible = true
+    t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
+    waiting = true
+    shown = ''
+    setPaused(false)
+    setRate(1)
+    $('badge').textContent = data.line
+    document.documentElement.style.setProperty('--line', data.color)
+    $('start').hidden = true
+    $('hud').hidden = false
+    $('message').textContent = ''
+    $('hint').style.opacity = '1'
+  } catch (e) {
+    $('message').textContent = `Die Linie konnte nicht geladen werden (${(e as Error).message}). Bitte noch einmal versuchen.`
+  } finally { boarding = false }
+}
+function leave() {
+  ride = null
+  $('hud').hidden = true
+  $('start').hidden = false
+  $('lines').querySelector<HTMLButtonElement>('button')?.focus()
+}
+function skip() {
+  if (!ride) return
+  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, ride.data.stops.length - 1)
+  if (st.standing && st.stop === k) return
+  t = ride.arrivals[k] - 6                              // see the last metres into the stop
+}
+
+// ---------------------------------------------------------------- display
+const clock = (s: number, withSeconds = false) => {
+  s = Math.floor(s) % 86400
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}` + (withSeconds ? `:${p(s % 60)}` : '')
+}
+let shown = ''
+function updateHud(r: Ride) {
+  const st = r.at(t), stops = r.data.stops
+  $('clock').textContent = clock(r.start + t, true)
+  $('speed').textContent = `${Math.round(st.v * 3.6)} km/h`
+  const key = `${st.stop}${st.standing}${st.done}${waiting}`
+  if (key === shown) return
+  shown = key
+  $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done ? 'Endstation dieser Fahrt' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
+  $('next').textContent = stops[st.stop].name
+  $('upcoming').replaceChildren(...stops.slice(st.stop + 1, st.stop + 4).map((s, i) => {
+    const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('time')
+    a.textContent = s.name
+    b.textContent = clock(r.start + r.arrivals[st.stop + 1 + i])
+    li.append(a, b)
+    return li
+  }))
+}
+
+// ---------------------------------------------------------------- frame
+const eye = new THREE.Vector3(), aim = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ')
+function placeCamera() {
+  const g = tram.sections[view === 'seat' ? 1 : 0]
+  if (view === 'outside') {
+    const mid = tram.sections[0]
+    euler.setFromQuaternion(mid.quaternion)
+    const a = euler.y + yaw, p = Math.max(.04, Math.min(1.4, pitch))
+    aim.copy(mid.position).add(eye.set(0, 2, 0))
+    camera.position.set(Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)).multiplyScalar(zoom).add(aim)
+    camera.lookAt(aim)
+    return
+  }
+  eye.set(...(view === 'cab' ? [0, 2.15, -2.95] : [.62, 1.62, 2.05]) as [number, number, number])
+  camera.position.copy(eye.applyQuaternion(g.quaternion)).add(g.position)
+  camera.quaternion.copy(g.quaternion).multiply(turn.setFromEuler(euler.set(pitch, yaw, 0)))
+}
+
+// Slow graphics get fewer pixels rather than fewer frames.
+let sharpness = 1, slow = 0, count = 0
+function adapt(ms: number) {
+  slow += ms
+  if (++count < 60) return
+  const mean = slow / count
+  slow = count = 0
+  if (mean > 24 && sharpness > .6) { sharpness = Math.max(.6, sharpness - .15); resize() }
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * sharpness)
+  renderer.setSize(w, h, false)
+  camera.aspect = w / h
+  camera.updateProjectionMatrix()
+}
+addEventListener('resize', resize)
+
+let last = performance.now(), odd = false
+const dist = Array.from({ length: AHEAD / 50 }, (_, i) => 50 * (i + 1))
+function frame(now: number) {
+  const dt = Math.min(.1, (now - last) / 1000)          // a hidden tab must not jump ahead
+  if (ride && !waiting && now - last < 200) adapt(now - last)
+  last = now
+  if (ride && world) {
+    if (!paused && !waiting) t = Math.min(ride.duration, t + dt * rate)
+    const st = ride.at(t), here = ride.point(st.s)
+    const ahead = dist.map(d => ride!.point(Math.min(st.s + d, ride!.length)))
+    world.update(here, ahead)
+    if (waiting && world.progress(here) === 1) waiting = false
+    tram.place(ride, st.s)
+    placeCamera()
+    if ((odd = !odd)) {
+      sun.target.position.set(here.x, here.z, -here.y)
+      sun.position.copy(sun.target.position).add(SUN)
+      renderer.shadowMap.needsUpdate = true
+    }
+    updateHud(ride)
+  }
+  sky.position.copy(camera.position)
+  renderer.render(scene, camera)
+  requestAnimationFrame(frame)
+}
+
+// ---------------------------------------------------------------- input
+let drag: { x: number; y: number } | null = null
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId) })
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return
+  const k = view === 'outside' ? .006 : .0035, dir = view === 'outside' ? -1 : 1
+  yaw += (e.clientX - drag.x) * k * dir
+  pitch = Math.max(-1.2, Math.min(1.4, pitch + (e.clientY - drag.y) * k))
+  drag = { x: e.clientX, y: e.clientY }
+  $('hint').style.opacity = '0'
+})
+for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(n, () => { drag = null })
+canvas.addEventListener('wheel', e => {
+  e.preventDefault()
+  if (view === 'outside') zoom = Math.max(8, Math.min(160, zoom * Math.exp(e.deltaY * .001)))
+  else { camera.fov = Math.max(25, Math.min(80, camera.fov + e.deltaY * .02)); camera.updateProjectionMatrix() }
+}, { passive: false })
+for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.onclick = () => setView(b.dataset.view as View)
+$('pause').onclick = () => setPaused(!paused)
+$('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
+$('skip').onclick = skip
+$('leave').onclick = leave
+addEventListener('keydown', e => {
+  if (!ride || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === '1') setView('cab')
+  else if (e.key === '2') setView('seat')
+  else if (e.key === '3') setView('outside')
+  else if (e.key === 'n') skip()
+  else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
+})
+
+// ---------------------------------------------------------------- start
+async function init() {
+  resize()
+  setView((['cab', 'seat', 'outside'] as const).find(v => v === params.get('view')) ?? 'cab')
+  requestAnimationFrame(frame)
+  try {
+    index = await getJson<Index>('index.json', `?${Date.now()}`)
+  } catch (e) {
+    $('message').textContent = `Die Stadtdaten fehlen (${(e as Error).message}). Bitte zuerst tools/build_data.py ausführen.`
+    return
+  }
+  world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
+  scene.add(world.root)
+  $('lines').replaceChildren(...index.lines.map((l, i) => {
+    const b = document.createElement('button'), n = document.createElement('span'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
+    b.className = 'line'; n.className = 'badge'
+    n.style.background = l.color
+    n.textContent = l.line
+    text.textContent = `${l.from} – ${l.to}`
+    s.textContent = `Richtung ${l.headsign}`
+    text.append(s)
+    m.textContent = `${l.minutes} Min.`
+    b.append(n, text, m)
+    // where to get on; the last stop is not offered
+    const card = document.createElement('div'), label = document.createElement('label'), pick = document.createElement('select')
+    card.className = 'card'
+    pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))
+    label.append('Einstieg', pick)
+    card.append(b, label)
+    b.onclick = () => board(i, 0, Number(pick.value))
+    return card
+  }))
+  const direct = Number(params.get('line') ?? NaN)
+  if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
+}
+init()
+
+// for tests and curiosity in the console
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get waiting() { return waiting },
+  get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
+  get stats() { return world?.stats }, get draw() { return { ...renderer.info.render, ...renderer.info.memory } } } })

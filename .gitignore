@@ -1,0 +1,8 @@
+# downloaded source data and generated output (rebuild with tools/build_data.py)
+/raw/
+/web/public/data/
+/web/public/data.new/
+/web/dist/
+node_modules/
+.venv/
+__pycache__/

@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
+import { parseChunk } from '../src/format.ts'
+import { Ride, type LineData } from '../src/ride.ts'
+
+/** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
+function bend(gap: number): LineData {
+  const path: number[] = []
+  for (let x = 0; x < 300; x += 2.5) path.push(x, 0, 0)
+  for (let a = 0; a < Math.PI / 2; a += .1) path.push(300 + 25 * Math.sin(a), 25 - 25 * Math.cos(a), 0)
+  for (let y = 25; y <= 325; y += 2.5) path.push(325, y, 0)
+  return { line: 'T', color: '#000', headsign: 'B', step: 2.5, path,
+    stops: [{ name: 'A', s: 50, arr: 1000, dep: 1000 }, { name: 'B', s: 600, arr: 1000 + gap, dep: 1000 + gap }] }
+}
+
+function check(ride: Ride) {
+  let p = ride.at(0)
+  for (let t = .1; t <= ride.duration; t += .1) {
+    const q = ride.at(t)
+    assert.ok(q.s >= p.s - 1e-6, `rolls backwards at ${t}`)
+    assert.ok(Math.abs(q.s - p.s) <= 14 * .1 + 1e-6, `jumps at ${t}`)
+    assert.ok(Math.abs(q.v - p.v) <= .1 * 1.2 + 1e-6, `jerks at ${t}: ${p.v} to ${q.v}`)
+    p = q
+  }
+  ride.data.stops.forEach((s, i) => {
+    const st = ride.at(ride.arrivals[i] + .5)
+    assert.equal(st.stop, i)
+    assert.ok(st.standing && Math.abs(st.s - s.s) < .01, `stands at ${s.name}`)
+  })
+}
+
+test('arrives in time for the planned departure', () => {
+  const r = new Ride(bend(120))
+  check(r)
+  assert.ok(Math.abs(r.departures[1] - r.departures[0] - 120) < 1)
+})
+test('drives as fast as allowed when the timetable is impossible', () => {
+  const r = new Ride(bend(30))
+  check(r)
+  assert.ok(r.arrivals[1] - r.departures[0] > 40)
+})
+test('slows down in the bend', () => {
+  const r = new Ride(bend(60))
+  let v = 99
+  for (let t = 0; t < r.duration; t += .1) { const q = r.at(t); if (q.s > 310 && q.s < 330) v = Math.min(v, q.v) }
+  assert.ok(v > 3.5 && v < 6, `${v} m/s`)
+})
+
+const dir = new URL('../public/data/', import.meta.url)
+const real = existsSync(new URL('index.json', dir)) ? false : 'no data built'
+test('built lines run to time and stay on the ground', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  for (const l of index.lines) {
+    const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')))
+    check(r)
+    const late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
+    assert.ok(Math.max(...late) < 60, `late by ${late.map(Math.round)}`)
+    for (let s = 5; s < r.length - 5; s += 5) {
+      const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
+      assert.ok(Math.abs(slope) < .09, `${l.file}: slope ${slope} at ${s}`)
+    }
+  }
+})
+test('all chunk files are intact', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  const n = index.chunk / index.grid + 1
+  for (const [cx, cy, size] of index.chunks) {
+    const raw = readFileSync(new URL(`c_${cx}_${cy}.bin`, dir))
+    assert.equal(raw.length, size)
+    const b = gunzipSync(raw), c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
+    assert.equal(c.i16('terrain').length, n * n)
+    const verts = c.i16('bpos').length / 3
+    assert.ok(c.u32('bidx').every(i => i < verts))
+    assert.equal(c.head.runs.reduce((a, x) => a + x, 0) * 3, c.i16('rail').length)
+  }
+})
+test('nothing stands in the way of the tram', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  // The path at 1 m and 3 m above the rails, as segments sorted into 25 m cells.
+  type Seg = [number, number, number, number, number, number, string]
+  const cells = new Map<string, Seg[]>()
+  for (const l of index.lines) {
+    const p: number[] = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')).path
+    for (let i = 3; i < p.length; i += 3) for (const h of [1, 3]) {
+      const key = `${Math.floor(p[i] / 25)}_${Math.floor(p[i + 1] / 25)}`
+      if (!cells.has(key)) cells.set(key, [])
+      cells.get(key)!.push([p[i - 3], p[i - 2], p[i - 1] + h, p[i], p[i + 1], p[i + 2] + h, `${l.file} ${Math.round(i / 3 * 2.5)} m`])
+    }
+  }
+  const hits = new Set<string>()
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), v = c.i16('bpos'), t = c.u32('bidx')
+    const P = (i: number) => [v[3 * i] / index.q + cx * index.chunk, v[3 * i + 1] / index.q + cy * index.chunk, v[3 * i + 2] / index.q + c.head.base]
+    for (let k = 0; k < t.length; k += 3) {
+      const A = P(t[k]), B = P(t[k + 1]), C = P(t[k + 2])
+      const lo = [0, 1].map(d => Math.floor((Math.min(A[d], B[d], C[d]) - 3) / 25)), hi = [0, 1].map(d => Math.floor((Math.max(A[d], B[d], C[d]) + 3) / 25))
+      for (let gx = lo[0]; gx <= hi[0]; gx++) for (let gy = lo[1]; gy <= hi[1]; gy++)
+        for (const s of cells.get(`${gx}_${gy}`) ?? []) if (crosses(s, A, B, C)) hits.add(s[6])
+    }
+  }
+  assert.deepEqual([...hits].slice(0, 20), [])
+})
+/** Does the segment pass through the triangle? (Möller-Trumbore) */
+function crosses(s: ArrayLike<any>, A: number[], B: number[], C: number[]): boolean {
+  const sub = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const o = [s[0], s[1], s[2]], d = [s[3] - s[0], s[4] - s[1], s[5] - s[2]], e = sub(B, A), f = sub(C, A), h = cross(d, f), a = dot(e, h)
+  if (Math.abs(a) < 1e-9) return false
+  const q = sub(o, A), u = dot(q, h) / a, r = cross(q, e), w = dot(d, r) / a, m = dot(f, r) / a
+  return u >= 0 && w >= 0 && u + w <= 1 && m >= 0 && m <= 1
+}

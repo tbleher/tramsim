@@ -1,0 +1,112 @@
+// Where is the tram at time t? Pure maths, no rendering, so it can be tested alone.
+
+export interface Stop { name: string; s: number; arr: number; dep: number }
+export interface LineData {
+  line: string; color: string; headsign: string; step: number
+  path: number[]            // x, y, height triples in local metres
+  stops: Stop[]
+}
+export interface State {
+  s: number                 // metres along the path, middle of the tram
+  v: number                 // m/s
+  stop: number              // stop being served, or the next one while moving
+  standing: boolean
+  done: boolean
+}
+
+const ACCEL = 1.0, BRAKE = 1.1, V_MAX = 50 / 3.6, LATERAL = 0.9, V_MIN = 2.5
+const DWELL = 20            // planned time with open doors, s
+const MIN_DWELL = 12        // when late
+
+interface Leg { t0: number; t1: number; s0: number; times: Float64Array; v: Float64Array; ds: number }
+
+export class Ride {
+  readonly data: LineData
+  readonly length: number
+  readonly start: number    // clock time (s after midnight) at t = 0
+  readonly duration: number
+  readonly arrivals: number[] = []
+  readonly departures: number[] = []
+  private cum: Float64Array
+  private legs: Leg[] = []
+
+  constructor(data: LineData) {
+    this.data = data
+    const p = data.path, n = p.length / 3
+    this.cum = new Float64Array(n)
+    for (let i = 1; i < n; i++)
+      this.cum[i] = this.cum[i - 1] + Math.hypot(p[3 * i] - p[3 * i - 3], p[3 * i + 1] - p[3 * i - 2])
+    this.length = this.cum[n - 1]
+
+    const stops = data.stops
+    this.start = stops[0].dep - DWELL
+    this.arrivals.push(0)
+    this.departures.push(DWELL)
+    for (let i = 1; i < stops.length; i++) {
+      const t0 = this.departures[i - 1]
+      const leg = this.plan(stops[i - 1].s, stops[i].s, t0, stops[i].arr - this.start - DWELL - t0)
+      this.legs.push(leg)
+      this.arrivals.push(leg.t1)
+      this.departures.push(Math.max(leg.t1 + MIN_DWELL, stops[i].dep - this.start))
+    }
+    this.duration = this.departures[stops.length - 1]
+  }
+
+  /** Speed profile between two stops; cruises just fast enough to be on time. */
+  private plan(s0: number, s1: number, t0: number, target: number): Leg {
+    const n = Math.max(2, Math.ceil(s1 - s0)), ds = (s1 - s0) / n
+    const limit = new Float64Array(n + 1)
+    for (let i = 0; i <= n; i++) limit[i] = this.curveLimit(s0 + i * ds)
+    const run = (cap: number): Leg => {
+      const v = limit.map(l => Math.min(l, cap))
+      v[0] = v[n] = 0
+      for (let i = 1; i <= n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * ACCEL * ds))
+      for (let i = n - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * BRAKE * ds))
+      const times = new Float64Array(n + 1)
+      for (let i = 1; i <= n; i++) times[i] = times[i - 1] + 2 * ds / (v[i] + v[i - 1])
+      return { t0, t1: t0 + times[n], s0, times, v, ds }
+    }
+    let lo = V_MIN, hi = V_MAX, best = run(hi)
+    if (best.t1 - t0 < target) {
+      for (let k = 0; k < 24; k++) {
+        const mid = (lo + hi) / 2
+        if (run(mid).t1 - t0 > target) lo = mid; else hi = mid
+      }
+      best = run(hi)
+    }
+    return best
+  }
+
+  private curveLimit(s: number): number {
+    const a = this.point(s - 8), b = this.point(s), c = this.point(s + 8)
+    let turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)
+    turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))
+    return Math.max(V_MIN, Math.min(V_MAX, Math.sqrt(LATERAL * 8 / Math.max(turn, 1e-4))))
+  }
+
+  /** Position on the track in local metres (x east, y north, z up). */
+  point(s: number): { x: number; y: number; z: number } {
+    const c = this.cum, p = this.data.path
+    let lo = 0, hi = c.length - 1
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m }
+    const f = (s - c[lo]) / (c[hi] - c[lo])         // beyond the ends this extrapolates
+    const at = (k: number) => p[3 * lo + k] + (p[3 * hi + k] - p[3 * lo + k]) * f
+    return { x: at(0), y: at(1), z: at(2) }
+  }
+
+  at(t: number): State {
+    const last = this.data.stops.length - 1
+    for (let i = 0; i <= last; i++) {
+      if (t < this.departures[i] || i === last)
+        return { s: this.data.stops[i].s, v: 0, stop: i, standing: true, done: i === last && t >= this.duration }
+      const leg = this.legs[i]
+      if (t >= leg.t1) continue
+      const q = t - leg.t0
+      let lo = 0, hi = leg.times.length - 1
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (leg.times[m] <= q) lo = m; else hi = m }
+      const dt = leg.times[hi] - leg.times[lo], a = (leg.v[hi] - leg.v[lo]) / dt, u = q - leg.times[lo]
+      return { s: leg.s0 + lo * leg.ds + leg.v[lo] * u + a * u * u / 2, v: leg.v[lo] + a * u, stop: i + 1, standing: false, done: false }
+    }
+    throw new Error('unreachable')
+  }
+}

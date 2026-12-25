@@ -1,0 +1,32 @@
+// Reads the chunk files written by tools/build_data.py.
+
+export interface Index {
+  version: string; chunk: number; grid: number; q: number; kinds: string[]
+  lines: { line: string; color: string; headsign: string; file: string; from: string; to: string; minutes: number; stops: string[] }[]
+  chunks: [number, number, number][]
+}
+export interface ChunkHead {
+  base: number
+  runs: number[]
+  ground: [kind: number, width: number, ...rings: number[][]][]
+  sections: Record<string, [offset: number, bytes: number]>
+}
+
+export async function unpack(res: Response): Promise<ArrayBuffer> {
+  const buf = await res.arrayBuffer(), b = new Uint8Array(buf)
+  // Some servers label the file as gzip, and then the browser has already unpacked it.
+  if (b[0] !== 0x1f || b[1] !== 0x8b) return buf
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+
+export function parseChunk(buf: ArrayBuffer) {
+  const text = new TextDecoder()
+  if (text.decode(new Uint8Array(buf, 0, 4)) !== 'TSC1') throw new Error('not a chunk file')
+  const n = new DataView(buf).getUint32(4, true)
+  const head: ChunkHead = JSON.parse(text.decode(new Uint8Array(buf, 8, n)))
+  const get = <T>(type: { new(b: ArrayBuffer, o: number, n: number): T; BYTES_PER_ELEMENT: number }, name: string): T => {
+    const [o, len] = head.sections[name] ?? [0, 0]
+    return new type(buf, 8 + n + o, len / type.BYTES_PER_ELEMENT)
+  }
+  return { head, i16: (s: string) => get(Int16Array, s), u32: (s: string) => get(Uint32Array, s), u8: (s: string) => get(Uint8Array, s) }
+}

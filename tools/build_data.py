@@ -1,0 +1,982 @@
+#!/usr/bin/env python3
+"""Turn open data into small static files the browser can stream.
+
+    .venv/bin/python tools/build_data.py --route 19
+    .venv/bin/python tools/build_data.py --route "19:Karlsplatz:Max-Weber-Platz"
+
+--route LINE:FROM:TO may be repeated. FROM/TO are matched against the start of
+the stop names in the MVG timetable; both directions are built. Without FROM and
+TO ("--route 19") the whole line is built.
+
+Downloads are cached in raw/. Output goes to web/public/data/:
+    index.json              lines, chunk list, coordinate origin
+    line_<n>_<dir>.json     track path, stops, timetable
+    c_<cx>_<cy>.bin         one 250 m square (gzip), format: see write_chunk()
+
+Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
+z = height. The client maps them to three.js as (x, z, -y).
+"""
+import argparse, collections, concurrent.futures as cf, csv, functools, gzip, hashlib, io, json, math
+import pickle, random, shutil, struct, sys, time, urllib.parse, urllib.request, zipfile
+from pathlib import Path
+from xml.etree.ElementTree import iterparse
+
+import mapbox_earcut as earcut
+import numpy as np
+import shapely
+import tifffile
+from pyproj import Transformer
+from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
+from shapely.ops import linemerge, polygonize, unary_union
+from shapely.prepared import prep
+from shapely.strtree import STRtree
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW, OUT = ROOT / "raw", ROOT / "web/public/data"
+BAYERN = "https://download1.bayernwolke.de/a"
+GTFS_URL = "https://www.mvg.de/static/gtfs/google_transit.zip"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+UA = {"User-Agent": "tram-data-builder/1.0"}
+
+CHUNK = 250          # chunk edge length in m
+GRID = 2.5           # terrain grid spacing in m
+Q = 64               # position units per metre in chunk files (int16)
+TRACK_STEP = 2.5     # spacing of track points in m
+RUNOUT = 150         # track kept beyond the first and last stop in m
+TO_UTM = Transformer.from_crs(4326, 25832, always_xy=True)
+TO_GEO = Transformer.from_crs(25832, 4326, always_xy=True)
+
+
+def log(*a):
+    print(f"[{time.perf_counter() - T0:5.1f}s]", *a, flush=True)
+
+
+T0 = time.perf_counter()
+
+
+# ---------------------------------------------------------------- downloads
+
+def fetch_part(url, start, end, out):
+    """Write bytes start..end of url into the already sized file out."""
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers={**UA, "Range": f"bytes={start}-{end}"})
+            with urllib.request.urlopen(req, timeout=60) as r, open(out, "r+b") as f:
+                if r.status != 206:
+                    raise OSError("server ignored the range request")
+                f.seek(start)
+                shutil.copyfileobj(r, f, 1 << 20)
+                if f.tell() != end + 1:
+                    raise OSError(f"incomplete download of {url}")
+            return
+        except OSError as e:
+            if attempt == 3:
+                raise
+            log("retry", url, e)
+            time.sleep(3)
+
+
+def download(url, path):
+    """Fetch url to path once. A short read is an error, never a cached file."""
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA, method="HEAD"), timeout=60) as r:
+        size, ranges = int(r.headers["Content-Length"]), r.headers.get("Accept-Ranges") == "bytes"
+    tmp = path.with_suffix(".part")
+    if ranges:
+        with open(tmp, "wb") as f:
+            f.truncate(size)
+        step = 16 << 20         # big tiles come in pieces, a few at a time
+        with cf.ThreadPoolExecutor(4) as ex:
+            list(ex.map(lambda a: fetch_part(url, a, min(a + step, size) - 1, tmp), range(0, size, step)))
+    else:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        if tmp.stat().st_size != size:
+            raise OSError(f"incomplete download of {url}")
+    tmp.rename(path)
+    return path
+
+
+def overpass(query, name):
+    path = RAW / "osm" / f"{name}_{hashlib.sha1(query.encode()).hexdigest()[:10]}.json"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = urllib.parse.urlencode({"data": query}).encode()
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(OVERPASS, body, UA), timeout=120) as r:
+                    data = r.read()
+                if "remark" in json.loads(data):
+                    raise OSError("Overpass: " + json.loads(data)["remark"])
+                path.write_bytes(data)
+                break
+            except OSError as e:
+                if attempt == 3:
+                    raise
+                log("retry Overpass:", e)
+                time.sleep(10)
+    return json.loads(path.read_text())["elements"]
+
+
+# ---------------------------------------------------------------- timetable
+
+def secs(t):
+    h, m, s = map(int, t.split(":"))
+    return h * 3600 + m * 60 + s
+
+
+def load_gtfs(lines):
+    """For each (line, direction): the trip on the most used shape nearest noon."""
+    z = zipfile.ZipFile(download(GTFS_URL, RAW / "gtfs/mvg.zip"))
+    rows = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
+    routes = {r["route_id"]: r for r in rows("routes.txt")
+              if r["route_type"] in ("0", "900") and r["route_short_name"] in lines}
+    missing = set(lines) - {r["route_short_name"] for r in routes.values()}
+    if missing:
+        sys.exit(f"No such tram line in the MVG timetable: {', '.join(sorted(missing))}")
+    trips = {t["trip_id"]: t for t in rows("trips.txt") if t["route_id"] in routes}
+    use = collections.defaultdict(collections.Counter)
+    for t in trips.values():
+        use[routes[t["route_id"]]["route_short_name"], t["direction_id"]][t["shape_id"]] += 1
+    shape_of = {k: c.most_common(1)[0][0] for k, c in use.items()}
+    chosen = set(shape_of.values())
+    times = collections.defaultdict(list)
+    with z.open("stop_times.txt") as f:
+        text = io.TextIOWrapper(f, "utf-8-sig")
+        for r in csv.DictReader(text):
+            t = trips.get(r["trip_id"])
+            if t and t["shape_id"] in chosen:
+                times[r["trip_id"]].append(r)
+    stops = {s["stop_id"]: s for s in rows("stops.txt")}
+    shapes = collections.defaultdict(list)
+    for r in rows("shapes.txt"):
+        if r["shape_id"] in chosen:
+            shapes[r["shape_id"]].append((int(r["shape_pt_sequence"]), float(r["shape_pt_lon"]), float(r["shape_pt_lat"])))
+    out = {}
+    for (line, d), sid in shape_of.items():
+        cand = [i for i in times if trips[i]["shape_id"] == sid]
+        for i in cand:
+            times[i].sort(key=lambda r: int(r["stop_sequence"]))
+        best = min(cand, key=lambda i: (abs(secs(times[i][0]["departure_time"]) - 12 * 3600), i))
+        route = routes[trips[best]["route_id"]]
+        out[line, d] = {
+            "color": "#" + (route.get("route_color") or "d8232a"),
+            "shape": np.array([TO_UTM.transform(x, y) for _, x, y in sorted(shapes[sid])]),
+            "stops": [{"name": stops[r["stop_id"]]["stop_name"], "arr": secs(r["arrival_time"]), "dep": secs(r["departure_time"]),
+                       "xy": TO_UTM.transform(float(stops[r["stop_id"]]["stop_lon"]), float(stops[r["stop_id"]]["stop_lat"]))}
+                      for r in times[best]],
+        }
+        out[line, d]["headsign"] = out[line, d]["stops"][-1]["name"]
+    return out
+
+
+# ---------------------------------------------------------------- track path
+
+def stitch(relation):
+    """Join the way members of a route relation in order to one line."""
+    ways = [[TO_UTM.transform(p["lon"], p["lat"]) for p in m["geometry"]]
+            for m in relation["members"] if m["type"] == "way" and not m["role"] and m.get("geometry")]
+    pts = []
+    for i, w in enumerate(ways):
+        if not pts:
+            if len(ways) > 1 and min(math.dist(w[0], ways[1][0]), math.dist(w[0], ways[1][-1])) < 1:
+                w = w[::-1]
+        else:
+            if math.dist(w[-1], pts[-1]) < math.dist(w[0], pts[-1]):
+                w = w[::-1]
+            if math.dist(w[0], pts[-1]) > 1:
+                return None      # gap: the relation is not usable as a path
+        pts += w if not pts else w[1:]
+    return LineString(pts) if len(pts) > 1 else None
+
+
+def curve(pts, before=None, after=None, step=1.0):
+    """Centripetal Catmull-Rom spline through the mapped points.
+
+    before/after are the neighbouring points on the adjoining tracks, so that
+    separately mapped pieces of track join without a kink."""
+    p = [np.array(q, float) for i, q in enumerate(pts) if i == 0 or math.dist(q, pts[i - 1]) > .05]
+    if len(p) < 2:
+        return LineString(pts)
+    p = [np.array(before, float) if before else 2 * p[0] - p[1], *p, np.array(after, float) if after else 2 * p[-1] - p[-2]]
+    out = [p[1]]
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        t0 = 0.0
+        t1 = t0 + max(1e-3, math.dist(a, b)) ** .5
+        t2 = t1 + math.dist(b, c) ** .5
+        t3 = t2 + max(1e-3, math.dist(c, d)) ** .5
+        n = max(1, round(math.dist(b, c) / step))
+        for t in np.linspace(t1, t2, n + 1)[1:]:
+            a1 = a * ((t1 - t) / (t1 - t0)) + b * ((t - t0) / (t1 - t0))
+            a2 = b * ((t2 - t) / (t2 - t1)) + c * ((t - t1) / (t2 - t1))
+            a3 = c * ((t3 - t) / (t3 - t2)) + d * ((t - t2) / (t3 - t2))
+            b1 = a1 * ((t2 - t) / (t2 - t0)) + a2 * ((t - t0) / (t2 - t0))
+            b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
+            out.append(b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1)))
+    return LineString(out)
+
+
+def curved_tracks(tram):
+    """Smooth every mapped tram way, continuing straight ahead at its ends."""
+    key = lambda q: (round(q[0], 2), round(q[1], 2))
+    near = collections.defaultdict(set)
+    for l, _ in tram:
+        for a, b in zip(l.coords, l.coords[1:]):
+            near[key(a)].add(b)
+            near[key(b)].add(a)
+
+    def ahead(end, inner):
+        d = np.subtract(end, inner)
+        d /= np.linalg.norm(d) or 1
+        best = max(((float(np.subtract(q, end) @ d) / (math.dist(q, end) or 1), q) for q in near[key(end)] if key(q) != key(inner)), default=(0, None))
+        return best[1] if best[0] > .3 else None
+    return [(curve(c := list(l.coords), ahead(c[0], c[1]), ahead(c[-1], c[-2])), t) for l, t in tram]
+
+
+def gauss(a, sigma, axis=0):
+    r = max(1, int(sigma * 3))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (r, r)
+    p = np.pad(a, pad, mode="reflect", reflect_type="odd")
+    return sum(w * np.take(p, range(i, i + a.shape[axis]), axis=axis) for i, w in enumerate(k))
+
+
+def make_path(trip, relations, start, end):
+    """Cut the OSM track that best follows the official shape to the stop range."""
+    stops = trip["stops"]
+    find = lambda n: next((i for i, s in enumerate(stops) if s["name"].startswith(n)), None)
+    a, b = (find(start), find(end)) if start else (0, len(stops) - 1)
+    if a is None or b is None:
+        sys.exit(f"Stop not found. Stops are: {', '.join(s['name'] for s in stops)}")
+    a, b = min(a, b), max(a, b)
+    stops = stops[a:b + 1]
+    shape = LineString(trip["shape"])
+    s0, s1 = shape.project(Point(stops[0]["xy"])), shape.project(Point(stops[-1]["xy"]))
+    probe = [shape.interpolate(s) for s in np.arange(s0, s1, 10)]
+    best = (1e9, None)
+    for r in relations:
+        line = stitch(r)
+        if line is None or line.project(probe[0]) > line.project(probe[-1]):
+            continue
+        dev = float(np.mean([line.distance(p) for p in probe]))
+        best = min(best, (dev, line), key=lambda t: t[0])
+    dev, line = best
+    if dev > 3:
+        log(f"  no OSM route follows the timetable shape (best {dev:.1f} m), using the shape itself")
+        line = shape
+    else:
+        log(f"  OSM track follows the MVG shape, mean deviation {dev:.2f} m")
+    line = curve(line.coords)
+    pos = [line.project(Point(s["xy"])) for s in stops]
+    lo, hi = max(0, pos[0] - RUNOUT), min(line.length, pos[-1] + RUNOUT)
+    n = int((hi - lo) // TRACK_STEP)
+    xy = np.array([line.interpolate(lo + i * TRACK_STEP).coords[0] for i in range(n + 1)])
+    smooth = LineString(xy)
+    s = [smooth.project(Point(p["xy"])) for p in stops]
+    if any(q <= p for p, q in zip(s, s[1:])):
+        sys.exit("Stops are not in order along the track")
+    return {"xy": xy, "stops": stops, "s": s}
+
+
+# ---------------------------------------------------------------- terrain
+
+class Terrain:
+    """DGM1 heights, blurred slightly and resampled to the grid the client draws."""
+
+    def __init__(self, area, squares):
+        """squares: lower left corners of all chunks; only their tiles are loaded."""
+        need = sorted({(int((x + dx) // 1000), int((y + dy) // 1000)) for x, y in squares
+                       for dx in (-30, CHUNK + 30) for dy in (-30, CHUNK + 30)})
+        path = {k: RAW / f"dgm1/{k[0]}_{k[1]}.tif" for k in need}
+        with cf.ThreadPoolExecutor(4) as ex:
+            list(ex.map(lambda k: download(f"{BAYERN}/dgm/dgm1/{k[0]}_{k[1]}.tif", path[k]), need))
+        self.x0, self.y0 = int(area[0] // 1000) * 1000, int(area[1] // 1000) * 1000
+        nx, ny = (math.ceil((area[2] - self.x0) / 1000) * 1000 / GRID, math.ceil((area[3] - self.y0) / 1000) * 1000 / GRID)
+        self.g = np.full((int(ny) + 1, int(nx) + 1), np.nan)
+        m, n = 10, int(1000 / GRID)                 # margin in m, grid points per tile
+        read = functools.lru_cache(maxsize=40)(lambda k: tifffile.imread(path[k])[::-1].astype(np.float32))
+        for x, y in need:
+            t = np.pad(read((x, y)), m, mode="edge")
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if (dx or dy) and (x + dx, y + dy) in path:
+                        to = lambda d: slice(0, m) if d < 0 else slice(m, m + 1000) if d == 0 else slice(m + 1000, None)
+                        fro = lambda d: slice(1000 - m, None) if d < 0 else slice(None) if d == 0 else slice(0, m)
+                        t[to(dy), to(dx)] = read((x + dx, y + dy))[fro(dy), fro(dx)]
+            if t.min() < 0:
+                sys.exit(f"Terrain tile {x}_{y} contains no-data values")
+            t = gauss(gauss(t, 1.5, 0), 1.5, 1)
+            i, j = round((x * 1000 - self.x0) / GRID), round((y * 1000 - self.y0) / GRID)
+            w = np.arange(n + 1) * GRID - .5 + m
+            part = self.g[j:j + n + 1, i:i + n + 1]
+            part[:] = self._bil(t, w, w[:, None])[:part.shape[0], :part.shape[1]]
+
+    @staticmethod
+    def _bil(m, x, y):
+        x, y = np.clip(x, 0, m.shape[1] - 1.001), np.clip(y, 0, m.shape[0] - 1.001)
+        i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+        u, v = x - i, y - j
+        return (m[j, i] * (1 - u) + m[j, i + 1] * u) * (1 - v) + (m[j + 1, i] * (1 - u) + m[j + 1, i + 1] * u) * v
+
+    def h(self, x, y):
+        return self._bil(self.g, (np.asarray(x) - self.x0) / GRID, (np.asarray(y) - self.y0) / GRID)
+
+    def block(self, x, y):
+        i, j, n = round((x - self.x0) / GRID), round((y - self.y0) / GRID), int(CHUNK / GRID) + 1
+        return self.g[j:j + n, i:i + n]
+
+
+# ---------------------------------------------------------------- OpenStreetMap
+
+ROAD_WIDTH = dict(motorway=12, trunk=12, primary=11, secondary=9, tertiary=8, residential=6, unclassified=6, living_street=5.5,
+                  service=3.5, pedestrian=5, footway=2.2, path=1.8, cycleway=2, steps=2.2, track=2.5, bridleway=2)
+# paint order; the client has one colour per name
+KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "path", "road", "cycleway",
+         "platform", "track", "grasstrack"]
+
+
+def road_width(t):
+    try:
+        return min(30.0, max(1.0, float(t["width"].replace("m", "").replace(",", ".").strip())))
+    except (KeyError, ValueError):
+        pass
+    kind = t["highway"].replace("_link", "")
+    try:
+        lanes = int(t["lanes"])
+        if kind in ("motorway", "trunk", "primary", "secondary", "tertiary"):
+            return lanes * 3.2
+    except (KeyError, ValueError):
+        pass
+    return ROAD_WIDTH.get(kind, 0) * (0.7 if t.get("oneway") == "yes" and kind in ("primary", "secondary") else 1)
+
+
+def area_kind(t):
+    n, l, le = t.get("natural"), t.get("landuse"), t.get("leisure")
+    if n == "water" or t.get("waterway") == "riverbank": return "water"
+    if n in ("wood", "scrub") or l == "forest": return "wood"
+    if n in ("sand", "shingle", "beach"): return "sand"
+    if le == "garden" or l == "flowerbed": return "garden"
+    if le in ("pitch", "playground"): return "pitch"
+    if n == "grassland" or le == "park" or l in ("grass", "meadow", "village_green", "recreation_ground", "cemetery"): return "grass"
+    if t.get("railway") == "platform" or t.get("public_transport") == "platform" or t.get("highway") == "platform": return "platform"
+    if t.get("highway") in ("pedestrian", "footway", "service", "living_street"): return "plaza"
+
+
+def load_osm(area, corridor):
+    """The map in strips of 3 km, each only as high as the corridor is there."""
+    found = {}
+    for i, x in enumerate(np.arange(area[0], area[2], 3000)):
+        part = corridor.intersection(box(x, area[1], min(x + 3000, area[2]), area[3]))
+        if not part.is_empty:
+            for el in overpass(map_query(part.bounds), f"area{i}"):
+                found[el["type"], el["id"]] = el
+    return sort_osm(found.values())
+
+
+def map_query(area):
+    w, s, e, n = TO_GEO.transform_bounds(*area)
+    return f"""[out:json][timeout:100][bbox:{s:.5f},{w:.5f},{n:.5f},{e:.5f}];
+(way["highway"];way["railway"~"^(tram|platform)$"];wr["public_transport"="platform"];
+wr["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|forest|flowerbed)$"];
+wr["leisure"~"^(park|garden|pitch|playground)$"];nwr["natural"~"^(water|wood|scrub|grassland|tree|tree_row|sand|shingle|beach)$"];
+way["railway"~"^(rail|light_rail)$"];wr["waterway"="riverbank"];way["man_made"="bridge"];);out geom;"""
+
+
+def sort_osm(elements):
+    osm = dict(areas=[], lines=[], tram=[], bridge_ways=[], bridges=[], trees=[], rows=[], tunnels=[])
+    conv = lambda g: [TO_UTM.transform(p["lon"], p["lat"]) for p in g if p]
+    for el in elements:
+        t = el.get("tags", {})
+        if el["type"] == "node":
+            if t.get("natural") == "tree":
+                osm["trees"].append((*TO_UTM.transform(el["lon"], el["lat"]), t.get("height")))
+            continue
+        try:
+            below = float(t.get("layer", 0)) < 0
+        except ValueError:
+            below = False
+        hidden = t.get("tunnel", "no") not in ("no", "building_passage") or below or t.get("indoor") == "yes" or t.get("location") == "underground"
+        if hidden and t.get("railway") != "tram":        # trams in an underpass stay
+            if el["type"] == "way" and t.get("highway") in ROAD_WIDTH:
+                osm["tunnels"].append((LineString(conv(el["geometry"])), t))
+            continue
+        if el["type"] == "relation":
+            rings = {r: list(polygonize(unary_union([LineString(c) for m in el["members"] if m["type"] == "way" and (m["role"] or "outer") == r
+                                                     and len(c := conv(m.get("geometry", []))) > 1]))) for r in ("outer", "inner")}
+            kind = area_kind(t)
+            if kind and rings["outer"]:
+                g = unary_union(rings["outer"]).difference(unary_union(rings["inner"]))
+                osm["areas"].append((kind, g))
+            continue
+        pts = conv(el["geometry"])
+        if len(pts) < 2:
+            continue
+        closed = pts[0] == pts[-1] and len(pts) > 3
+        line, hw = LineString(pts), t.get("highway")
+        if t.get("man_made") == "bridge" and closed:
+            osm["bridges"].append(Polygon(pts).buffer(0))
+            continue
+        if t.get("natural") == "tree_row":
+            osm["rows"].append(line)
+            continue
+        if t.get("railway") == "tram":
+            osm["tram"].append((line, t))
+            if t.get("bridge", "no") != "no":
+                osm["bridge_ways"].append((line, 3.0, 2))
+            continue
+        if t.get("railway") in ("rail", "light_rail"):
+            if t.get("bridge", "no") == "no":
+                osm["lines"].append(("railbed", 3.6, line))
+            continue
+        kind = area_kind(t)
+        if closed and kind and (kind != "plaza" or t.get("area") == "yes"):
+            osm["areas"].append((kind, Polygon(pts).buffer(0)))
+        elif t.get("railway") == "platform" or t.get("public_transport") == "platform":
+            osm["lines"].append(("platform", 2.5, line))
+        elif hw and (width := road_width(t)):
+            foot = hw in ("footway", "path", "steps", "pedestrian", "cycleway", "bridleway", "track")
+            osm["lines"].append(("cycleway" if hw == "cycleway" else "path" if foot else "road", width, line))
+            if not foot and hw != "service":
+                osm["lines"].append(("sidewalk", width + 5, line))
+            if t.get("bridge", "no") != "no":
+                osm["bridge_ways"].append((line, width, 0 if foot else 1))
+    # roads and paths that share an underpass with the tram are open to it
+    under = unary_union([l for l, t in osm["tram"] if t.get("tunnel") == "yes"])
+    osm["tunnels"] = [(l, road_width(t), t["highway"]) for l, t in osm["tunnels"] if not under.is_empty and l.distance(under) < 25]
+    for l, w, hw in osm["tunnels"]:
+        foot = hw in ("footway", "path", "steps", "pedestrian", "cycleway")
+        osm["lines"].append(("path" if foot else "road", w, l))
+    return osm
+
+
+# ---------------------------------------------------------------- bridges
+
+class Bridges:
+    """Everything where the ground is not simply the terrain model.
+
+    decks   surfaces drawn above the terrain: bridges, and the lids over underpasses
+    floors  strips below bridges and in underpasses where the terrain is replaced
+    Both are (polygon, axes); an axis is a line with the heights at its two ends."""
+
+    def __init__(self, osm, structures, terrain):
+        self.terrain = terrain
+        self.decks, self.carries, self.lids, floors = [], [], {}, []
+        self.tracks = unary_union([l for l, _ in osm["tram"]])
+        ways, used = osm["bridge_ways"], set()
+        for poly in osm["bridges"]:
+            inside = [i for i, (l, _, _) in enumerate(ways) if poly.buffer(1).contains(l.interpolate(.5, normalized=True))]
+            if inside:
+                used.update(inside)
+                rank = max(ways[i][2] for i in inside)
+                self._deck(poly, [ways[i][0] for i in inside if ways[i][2] == rank], rank == 2)
+        for i, (l, w, rank) in enumerate(ways):
+            if i not in used and rank:
+                self._deck(l.buffer(w / 2 + 2, cap_style="flat"), [l], rank == 2)
+
+        # Bridges of the building model that meet the track: does the tram run on top or below?
+        for base, top in structures:
+            pieces = self._along_track(base)
+            if not pieces or self.covers(base):
+                continue
+            level = np.median([terrain.h(*l.interpolate(.5, normalized=True).coords[0]) for l in pieces])
+            if not math.isfinite(level):
+                continue             # outside the area
+            if top < level + 2.5:
+                self._deck(base, pieces, True)
+            else:
+                floors += [(l, 4.5) for l in pieces]
+
+        # Underpasses: dig out the embankment and put a lid back on top.
+        tunnels = [(l, 4.5) for l, t in osm["tram"] if t.get("tunnel") == "yes"] + [(l, w / 2 + 1.5) for l, w, _ in osm["tunnels"]]
+        original = terrain.g.copy()
+        self.floors = [f for l, half in floors + tunnels if (f := self._strip(l, half))]
+        for poly, axes in self.floors:
+            self._reshape(poly, lambda x, y, old: self.on_axes(axes, x, y))
+        for poly in polygons(unary_union([l.buffer(half, cap_style="flat") for l, half in tunnels])):
+            axes = [a for p, ax in self.floors if p.intersects(poly) for a in ax]
+            if axes:
+                self.lids[len(self.decks)] = original
+                self.decks.append((poly, axes))
+                self.carries.append(False)
+        for i, (poly, _) in enumerate(self.decks):
+            if i not in self.lids:
+                self._reshape(poly, lambda x, y, old: min(old, self.height(i, x, y) - .08))
+        self.tree = STRtree([d[0] for d in self.decks]) if self.decks else None
+
+    def covers(self, base):
+        return any(d.intersects(base) and d.intersection(base).area > .2 * base.area for d, _ in self.decks)
+
+    def _along_track(self, poly):
+        g = self.tracks.intersection(poly)
+        g = linemerge(g) if g.geom_type == "MultiLineString" else g
+        return [l for l in getattr(g, "geoms", [g]) if l.geom_type == "LineString" and l.length > 3]
+
+    def _axis(self, l):
+        """Extend a line at both ends to where the ground is even: (line, start height, end height)."""
+        def firm(p, q):
+            d = (p - q) / (np.linalg.norm(p - q) or 1)
+            h = [float(self.terrain.h(*(p + d * k))) for k in range(26)]
+            k = max((k for k in range(1, 26) if abs(h[k] - h[k - 1]) > .1), default=0)
+            return p + d * k, h[k]
+        c = np.array(l.coords)
+        (a, ha), (b, hb) = firm(c[0], c[1]), firm(c[-1], c[-2])
+        return (LineString([a, *c, b]), ha, hb) if math.isfinite(ha) and math.isfinite(hb) else None
+
+    @staticmethod
+    def _ends(l, half):
+        return [LineString(e).buffer(half, cap_style="flat") for e in (l.coords[:2], l.coords[-2:]) if math.dist(*e) > .5]
+
+    def _strip(self, l, half):
+        axis = self._axis(l)
+        return axis and (unary_union([l.buffer(half, cap_style="flat"), *self._ends(axis[0], half)]).buffer(.05), [axis])
+
+    def _deck(self, poly, lines, tram):
+        if not tram and poly.intersects(self.tracks):
+            return               # passes above the tram: the LoD2 model knows its real height
+        merged = linemerge(MultiLineString(lines)) if len(lines) > 1 else lines[0]
+        axes = [self._axis(l) for l in getattr(merged, "geoms", [merged])]
+        if not all(axes):
+            return               # outside the area
+        longest = max(l.length for l, _, _ in axes)
+        half = min(20, poly.area / longest / 2)
+        ends = [e for l, _, _ in axes if l.length > longest / 2 for e in self._ends(l, half)]
+        self.decks.append((unary_union([poly, *ends]).buffer(.05), axes))
+        self.carries.append(tram)
+
+    @staticmethod
+    def on_axes(axes, x, y):
+        p = Point(x, y)
+        l, a, b = min(axes, key=lambda t: t[0].distance(p))
+        return a + (b - a) * l.project(p) / l.length
+
+    def height(self, i, x, y):
+        h = self.on_axes(self.decks[i][1], x, y)
+        if i in self.lids:       # the embankment as it was, but high enough for the overhead wire
+            t = self.terrain
+            return max(h + 5.7, float(t._bil(self.lids[i], (x - t.x0) / GRID, (y - t.y0) / GRID)))
+        return h
+
+    def at(self, x, y):
+        """Deck height for a tram at this point, None if it runs on the ground."""
+        if self.tree is None:
+            return None
+        hit = [i for i in self.tree.query(Point(x, y), predicate="intersects") if self.carries[i]]
+        return max((self.height(i, x, y) for i in hit), default=None)
+
+    def _reshape(self, poly, new):
+        t = self.terrain
+        x0, y0, x1, y1 = poly.bounds
+        inside = prep(poly)
+        for gx in range(max(0, int((x0 - t.x0) / GRID)), min(t.g.shape[1], int((x1 - t.x0) / GRID) + 2)):
+            for gy in range(max(0, int((y0 - t.y0) / GRID)), min(t.g.shape[0], int((y1 - t.y0) / GRID) + 2)):
+                x, y = t.x0 + gx * GRID, t.y0 + gy * GRID
+                if inside.contains(Point(x, y)):
+                    t.g[gy, gx] = new(x, y, t.g[gy, gx])
+
+
+# ---------------------------------------------------------------- buildings
+
+CLEARANCE = 5.2      # free height for the tram below buildings, m
+SLAB = 1.3           # thickness of bridges above the tram, m
+GML = "{http://www.opengis.net/gml}"
+
+
+def triangulate(rings):
+    """Triangulate a planar 3D polygon (first ring = outline, others = holes)."""
+    r = rings[0]
+    n = np.sum(np.cross(r, np.roll(r, -1, 0)), axis=0)
+    if np.linalg.norm(n) < 1e-3:
+        return None
+    ax = int(np.argmax(np.abs(n)))
+    keep = [k for k in range(3) if k != ax]
+    v = np.concatenate(rings)
+    tri = earcut.triangulate_float64(v[:, keep], np.cumsum([len(k) for k in rings]).astype(np.uint32)).reshape(-1, 3)
+    if not len(tri):
+        return None
+    m = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]]).sum(0)
+    return v, (tri[:, ::-1] if m @ n < 0 else tri), n / np.linalg.norm(n)
+
+
+def cut(corners, looks, limit=120):
+    """Halve triangles at their longest edge until no edge exceeds limit metres."""
+    todo = list(zip(corners, looks))
+    while todo:
+        c, k = todo.pop()
+        e = [np.linalg.norm(c[i] - c[(i + 1) % 3]) for i in range(3)]
+        i = int(np.argmax(e))
+        if e[i] <= limit:
+            yield c, k
+            continue
+        j, o = (i + 1) % 3, (i + 2) % 3
+        mid, tone = (c[i] + c[j]) / 2, k[i]
+        todo += [(np.array([c[i], mid, c[o]]), np.array([k[i], tone, k[o]])), (np.array([mid, c[j], c[o]]), np.array([tone, k[j], k[o]]))]
+
+
+PARSER = 1               # raise when parse_tile() changes, to ignore older caches
+
+
+def parse_tile(path):
+    """All buildings of one LoD2 tile as (id, function code, footprint, vertices, triangles, kinds).
+
+    Kinds: 0 wall, 1 pitched roof, 2 flat roof, 3 ground. The result is cached next to the tile."""
+    cache = path.with_suffix(f".v{PARSER}.pickle")
+    if cache.exists():
+        return pickle.loads(cache.read_bytes())
+    out = []
+    for _, b in iterparse(path):
+        if not b.tag.endswith("}Building"):
+            continue
+        vs, ts, at, n, floor = [], [], [], 0, []
+        for s in b.iter():
+            kind = s.tag.rsplit("}", 1)[-1]
+            if kind not in ("RoofSurface", "WallSurface", "GroundSurface"):
+                continue
+            for poly in s.iter(GML + "Polygon"):
+                rings = [r for e in poly.iter(GML + "posList") if len(r := np.array(e.text.split(), float).reshape(-1, 3)[:-1]) > 2]
+                if not rings:
+                    continue
+                if kind == "GroundSurface":
+                    floor.append(Polygon(rings[0][:, :2]).buffer(0))
+                origin = rings[0][0]                # small numbers keep the triangulation exact
+                if (res := triangulate([r - origin for r in rings])) is None:
+                    continue
+                v, t, nrm = res
+                vs.append(v + origin); ts.append(t + n); n += len(v)
+                at.append(np.full(len(v), 0 if kind == "WallSurface" else 3 if kind == "GroundSurface" else 2 if nrm[2] > .985 else 1))
+        if vs:
+            code = next((e.text for e in b.iter() if e.tag.endswith("}function")), "") or ""
+            bid = next((x for k, x in b.attrib.items() if k.endswith("}id")), "")
+            out.append((bid, code, unary_union(floor), np.concatenate(vs), np.concatenate(ts), np.concatenate(at)))
+        b.clear()
+    tmp = cache.with_suffix(".tmp")
+    tmp.write_bytes(pickle.dumps(out))
+    tmp.rename(cache)
+    return out
+
+
+def tile_bridges(path):
+    """(footprint, highest point) of the bridges in a tile."""
+    return [(base, float(v[:, 2].max())) for _, code, base, v, _, _ in parse_tile(path) if code.startswith("53001") and not base.is_empty]
+
+
+def read_buildings(args):
+    """Return {chunk: [(vertices, triangles, attributes)]} for one LoD2 tile.
+
+    Bridges are also part of LoD2, as solid blocks with the road running through
+    them. Those are left out where we have a deck; those across the rails become a
+    slab. Any other building across the rails is opened up to CLEARANCE above them."""
+    path, wanted, ox, oy, decks, tracks, rail_points = args
+    shapely.prepare(decks)
+    shapely.prepare(tracks)
+    out = collections.defaultdict(list)
+    home = lambda w: tuple(int(k) for k in (w[:, :2].min(0) + w[:, :2].max(0)) / 2 // CHUNK)
+    for bid, code, base, v, tri, kind in parse_tile(path):
+        v = v - (ox, oy, 0)
+        big = max(np.ptp(v[:, 0]), np.ptp(v[:, 1])) >= 400
+        if not big and home(v) not in wanted:
+            continue
+        bridge = code.startswith("53001")
+        if bridge and base.intersects(decks) and base.intersection(decks).area > .2 * base.area:
+            continue
+        near = rail_points[shapely.contains_xy(base.buffer(3), rail_points[:, 0], rail_points[:, 1])] if base.intersects(tracks) else []
+        if len(near):
+            if bridge:
+                spots = [(round(x, 1), round(y, 1)) for x, y in v[:, :2]]
+                top = {}
+                for k, z in zip(spots, v[:, 2]):
+                    top[k] = max(top.get(k, z), z)
+                v[:, 2] = np.maximum(v[:, 2], [top[k] - SLAB for k in spots])
+                close = shapely.dwithin(shapely.points(v[:, :2] + (ox, oy)), base.intersection(tracks), 15)
+                v[close, 2] = np.maximum(v[close, 2], near[:, 2].max() + 4.3)
+            else:
+                v[:, 2] = np.maximum(v[:, 2], near[:, 2].max() + CLEARANCE)
+        else:
+            tri = tri[kind[tri[:, 0]] != 3]         # nobody sees the underside
+        a = np.zeros((len(v), 4), np.uint8)
+        a[:, 0], a[:, 1] = hashlib.md5(bid.encode()).digest()[0] % 16, np.where(kind == 3, 0, kind)
+        a[:, 2] = np.minimum(255, (v[:, 2] - v[:, 2].min()) * 8)
+        if not big:
+            keep, where = np.unique(tri, return_inverse=True)
+            out[home(v)].append((v[keep], where.reshape(-1, 3), a[keep]))
+            continue
+        pieces = collections.defaultdict(list)       # huge structures (station roofs) are cut up
+        for corners, look in cut(v[tri], a[tri]):
+            pieces[home(corners)].append((corners, look))
+        for key, l in pieces.items():
+            if key in wanted:
+                out[key].append((np.concatenate([c for c, _ in l]), np.arange(3 * len(l)).reshape(-1, 3), np.concatenate([k for _, k in l])))
+    return dict(out)
+
+
+# ---------------------------------------------------------------- chunk files
+
+def write_chunk(path, header, sections):
+    """gzip( 'TSC1' | u32 json length | json | padding | sections, 4-byte aligned )
+
+    json["sections"][name] = [offset from the start of the data part, byte length]
+    """
+    data, table = b"", {}
+    for name, arr in sections.items():
+        raw = arr.tobytes()
+        table[name] = [len(data), len(raw)]
+        data += raw + b"\0" * (-len(raw) % 4)
+    head = json.dumps({**header, "sections": table}, separators=(",", ":"), ensure_ascii=False).encode()
+    head += b" " * (-len(head) % 4)
+    blob = gzip.compress(b"TSC1" + struct.pack("<I", len(head)) + head + data, 9, mtime=0)
+    path.write_bytes(blob)
+    return len(blob)
+
+
+def rel(points, cx, cy, base):
+    p = np.asarray(points, float).reshape(-1, 3) - (cx * CHUNK, cy * CHUNK, base)
+    q = np.round(p * Q)
+    if np.abs(q).max(initial=0) > 32767:
+        raise ValueError(f"chunk {cx},{cy}: geometry reaches too far outside its chunk")
+    return q.astype("<i2")
+
+
+def polygons(g):
+    return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > .5]
+
+
+def flat_mesh(poly):
+    rings = [np.array(r.coords)[:-1] for r in (shapely.geometry.polygon.orient(poly).exterior, *poly.interiors)]
+    v = np.concatenate(rings)
+    t = earcut.triangulate_float64(v, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3)
+    if len(t):
+        a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        cw = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0
+        t[cw] = t[cw][:, ::-1]
+    return v, t
+
+
+def ground_layers(shapes, tree, cx, cy, ox, oy):
+    """Coloured areas and strokes in decimetres relative to the chunk's NW corner."""
+    x0, y1 = cx * CHUNK, (cy + 1) * CHUNK
+    frame = box(x0 - 16, cy * CHUNK - 16, x0 + CHUNK + 16, y1 + 16)
+    enc = lambda c: [int(round(v * 10)) for x, y in c for v in (x - x0, y1 - y)]
+    out = []
+    for i in sorted(tree.query(frame, predicate="intersects")):
+        order, kind, width, g = shapes[i]
+        g = g.intersection(frame)
+        for part in getattr(g, "geoms", [g]):
+            if part.geom_type == "LineString" and width:
+                out.append((order, [KINDS.index(kind), int(width * 10), enc(part.simplify(.05).coords)]))
+            elif part.geom_type == "Polygon" and not width:
+                part = part.simplify(.1)
+                out.append((order, [KINDS.index(kind), 0, *[enc(r.coords) for r in (part.exterior, *part.interiors)]]))
+    return [e for _, e in sorted(out, key=lambda t: t[0])]
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default 19)")
+    ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
+    args = ap.parse_args()
+    routes = [r.split(":") for r in (args.route or ["19"])]
+    if any(len(r) not in (1, 3) for r in routes):
+        ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
+
+    log("timetable")
+    gtfs = load_gtfs({r[0] for r in routes})
+    refs = "|".join(sorted({r[0] for r in routes}))
+    relations = overpass(f'[out:json][timeout:60];relation(47.95,11.35,48.30,11.80)["route"="tram"]["ref"~"^({refs})$"];out geom;', "routes")
+    paths = []
+    for r in routes:
+        for (line, d), trip in sorted(gtfs.items()):
+            if line == r[0]:
+                log(f"line {line} direction {d} to {trip['headsign']}")
+                own = [x for x in relations if x["tags"]["ref"] == line]
+                paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)))))
+
+    corridor = unary_union([LineString(p["xy"]).buffer(args.radius) for *_, p in paths])
+    x0, y0, x1, y1 = corridor.bounds
+    # origin on the chunk grid, near the middle, so that coordinates stay small
+    ox, oy = round((x0 + x1) / 2 / 1000) * 1000, round((y0 + y1) / 2 / 1000) * 1000
+    near = prep(corridor)
+    chunks = [(cx, cy) for cx in range(math.floor((x0 - ox) / CHUNK), math.ceil((x1 - ox) / CHUNK))
+              for cy in range(math.floor((y0 - oy) / CHUNK), math.ceil((y1 - oy) / CHUNK))
+              if near.intersects(box(ox + cx * CHUNK, oy + cy * CHUNK, ox + (cx + 1) * CHUNK, oy + (cy + 1) * CHUNK))]
+    ax = [ox + min(c[0] for c in chunks) * CHUNK, oy + min(c[1] for c in chunks) * CHUNK,
+          ox + (max(c[0] for c in chunks) + 1) * CHUNK, oy + (max(c[1] for c in chunks) + 1) * CHUNK]
+    area = (ax[0] - 50, ax[1] - 50, ax[2] + 50, ax[3] + 50)
+    log(f"{len(chunks)} chunks, {len(chunks) * CHUNK ** 2 / 1e6:.1f} km2")
+
+    terrain = Terrain(area, [(ox + cx * CHUNK, oy + cy * CHUNK) for cx, cy in chunks])
+    log("terrain ready")
+    osm = load_osm(area, corridor.buffer(CHUNK * 1.5))
+    osm["tram"] = curved_tracks(osm["tram"])
+    tiles = sorted({(int((ox + (cx + d) * CHUNK) // 2000 * 2), int((oy + (cy + e) * CHUNK) // 2000 * 2))
+                    for cx, cy in chunks for d in (0, 1) for e in (0, 1)})
+    with cf.ThreadPoolExecutor(2) as ex:
+        files = list(ex.map(lambda t: download(f"{BAYERN}/lod2/citygml/{t[0]}_{t[1]}.gml", RAW / f"lod2/{t[0]}_{t[1]}.gml"), tiles))
+    log(f"reading {len(files)} building tiles")
+    with cf.ProcessPoolExecutor(4) as ex:
+        structures = [x for part in ex.map(tile_bridges, files) for x in part]
+    bridges = Bridges(osm, structures, terrain)
+    log(f"map ready: {len(osm['lines'])} ways, {len(osm['areas'])} areas, {len(bridges.decks)} decks, {len(bridges.floors)} levelled strips")
+
+    def surface(x, y):
+        d = bridges.at(x, y)
+        return float(terrain.h(x, y)) if d is None else d
+
+    # buildings
+    buildings, wanted = collections.defaultdict(list), set(chunks)
+    decks = unary_union([d[0] for d in bridges.decks])
+    tracks = unary_union([l.buffer(1) for l, _ in osm["tram"]])
+    rail_points = np.array([(x, y, surface(x, y)) for l, _ in osm["tram"] for x, y in l.segmentize(3).coords])
+    rail_points = rail_points[np.isfinite(rail_points[:, 2])]
+    with cf.ProcessPoolExecutor(4) as ex:
+        for part in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points) for f in files]):
+            for k, v in part.items():
+                buildings[k] += v
+    log(f"{sum(map(len, buildings.values()))} buildings")
+
+    # ground colours, shifted to local coordinates and sorted into paint order
+    shift = lambda g: shapely.transform(g, lambda c: c - (ox, oy))
+    shapes = [(KINDS.index(k), k, 0, shift(g)) for k, g in osm["areas"]] + [(KINDS.index(k), k, w, shift(l)) for k, w, l in osm["lines"]]
+    for l, t in osm["tram"]:
+        k = "grasstrack" if t.get("surface") in ("grass", "ground") or t.get("tram:track") == "grass" else "track"
+        shapes.append((KINDS.index(k), k, 2.7, shift(l)))
+    tree = STRtree([s[3] for s in shapes])
+
+    # rails: heights every few metres, split where they cross into another chunk
+    rails = collections.defaultdict(list)
+    for l, _ in osm["tram"]:
+        n = max(1, math.ceil(l.length / TRACK_STEP))
+        ds = np.linspace(0, l.length, n + 1)
+        pts = [(p.x - ox, p.y - oy, surface(p.x, p.y)) for p in (l.interpolate(d) for d in ds)]
+        last = None
+        for a, b in zip(pts, pts[1:]):
+            key = (int((a[0] + b[0]) / 2 // CHUNK), int((a[1] + b[1]) / 2 // CHUNK))
+            if key != last:
+                rails[key].append([a])
+            rails[key][-1].append(b)
+            last = key
+
+    # trees
+    rnd = random.Random(1)
+    spots = []
+    for x, y, h in osm["trees"]:
+        try:
+            h = float(h.replace("m", ""))
+        except (AttributeError, ValueError):
+            h = rnd.uniform(8, 15)
+        spots.append((x, y, min(35, max(3, h))))
+    for l in osm["rows"]:
+        spots += [(*l.interpolate(d).coords[0], rnd.uniform(9, 14)) for d in np.arange(0, l.length, 9)]
+    for k, g in osm["areas"]:
+        if k == "wood":
+            g = g.intersection(box(*area))
+            if g.is_empty:
+                continue
+            a, b, c, d = g.bounds
+            inside = prep(g)
+            for _ in range(int((c - a) * (d - b) / 70)):
+                x, y = rnd.uniform(a, c), rnd.uniform(b, d)
+                if inside.contains(Point(x, y)):
+                    spots.append((x, y, rnd.uniform(9, 19)))
+    keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [d[0] for d in bridges.decks]
+                          + [g for k, g in osm["areas"] if k == "water"])
+    shapely.prepare(keepout)
+    pts = np.array(spots).reshape(-1, 3)
+    pts = pts[~shapely.contains_xy(keepout, pts[:, 0], pts[:, 1])]
+    trees = collections.defaultdict(list)
+    for (x, y, h), z in zip(pts, terrain.h(pts[:, 0], pts[:, 1])):
+        if not math.isfinite(z):
+            continue
+        trees[int((x - ox) // CHUNK), int((y - oy) // CHUNK)].append((x - ox, y - oy, z, h))
+    log(f"{len(pts)} trees")
+
+    # write
+    new = OUT.with_name("data.new")        # swapped in at the end, so a failed run changes nothing
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(parents=True)
+    listing, total, tris = [], 0, 0
+    for cx, cy in chunks:
+        ux, uy = ox + cx * CHUNK, oy + cy * CHUNK
+        grid = terrain.block(ux, uy)
+        base = math.floor(grid.min()) - 1
+        cm = np.round((grid - base) * 100).astype(np.int32)
+        delta = np.diff(cm, axis=1, prepend=0)
+        delta[1:, 0] = np.diff(cm[:, 0])
+        sec = {"terrain": delta.astype("<i2")}
+
+        if b := buildings.get((cx, cy)):
+            off = np.cumsum([0] + [len(v) for v, _, _ in b])
+            idx = np.concatenate([t + o for (_, t, _), o in zip(b, off)])
+            sec["bpos"] = rel(np.concatenate([v for v, _, _ in b]), cx, cy, base)
+            sec["bidx"] = idx.astype("<u4").ravel()
+            sec["battr"] = np.concatenate([a for _, _, a in b])
+            tris += len(idx)
+
+        runs = rails.get((cx, cy), [])
+        if runs:
+            sec["rail"] = rel([p for r in runs for p in r], cx, cy, base)
+        if t := trees.get((cx, cy)):
+            a = np.array(t)
+            sec["trees"] = np.column_stack([rel(a[:, :3], cx, cy, base), np.round(a[:, 3] * Q).astype("<i2")]).astype("<i2")
+
+        # bridge decks, cut into small pieces so they can follow their height profile
+        frame = box(ux, uy, ux + CHUNK, uy + CHUNK)
+        dv, di, edges, n = [], [], [], 0
+        for i, (poly, _) in enumerate(bridges.decks):
+            if not poly.intersects(frame):
+                continue
+            for p in polygons(poly.intersection(frame)):
+                a, b_, c, d = p.bounds
+                for gx in np.arange(a, c, 5):
+                    for gy in np.arange(b_, d, 5):
+                        for q in polygons(p.intersection(box(gx, gy, gx + 5, gy + 5))):
+                            v, t = flat_mesh(q)
+                            if len(t):
+                                dv += [(x - ox, y - oy, bridges.height(i, x, y)) for x, y in v]
+                                di.append(t + n); n += len(v)
+            for p in polygons(poly):
+                ring = shapely.geometry.polygon.orient(p).exterior.segmentize(4)
+                for a, b_ in zip(ring.coords, ring.coords[1:]):
+                    mx, my = (a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2
+                    if ux <= mx < ux + CHUNK and uy <= my < uy + CHUNK:
+                        ln = math.dist(a, b_) or 1
+                        out = float(terrain.h(mx + (b_[1] - a[1]) / ln * 3, my - (b_[0] - a[0]) / ln * 3))
+                        if bridges.height(i, mx, my) - out > 1.2:       # open side: gets a parapet
+                            edges += [(x - ox, y - oy, bridges.height(i, x, y)) for x, y in (a, b_)]
+        if dv:
+            sec["dpos"], sec["didx"] = rel(dv, cx, cy, base), np.concatenate(di).astype("<u4").ravel()
+        if edges:
+            sec["dedge"] = rel(edges, cx, cy, base)
+
+        head = {"base": base, "runs": [len(r) for r in runs], "ground": ground_layers(shapes, tree, cx, cy, ox, oy)}
+        size = write_chunk(new / f"c_{cx}_{cy}.bin", head, sec)
+        listing.append([cx, cy, size])
+        total += size
+
+    lines = []
+    for line, d, trip, p in paths:
+        z = gauss(np.array([surface(x, y) for x, y in p["xy"]]), 2.0)
+        first = p["stops"][0]["dep"]
+        name = f"line_{line}_{d}.json"
+        info = {"line": line, "color": trip["color"], "headsign": trip["headsign"], "file": name,
+                "from": p["stops"][0]["name"], "to": p["stops"][-1]["name"], "minutes": round((p["stops"][-1]["arr"] - first) / 60),
+                "stops": [s["name"] for s in p["stops"]]}
+        body = {**info, "step": TRACK_STEP,
+                "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
+                "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])]}
+        (new / name).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
+        lines.append(info)
+    version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]
+    (new / "index.json").write_text(json.dumps({"version": version, "chunk": CHUNK, "grid": GRID, "q": Q, "kinds": KINDS,
+                                                "lines": lines, "chunks": listing}, ensure_ascii=False, separators=(",", ":")))
+    shutil.rmtree(OUT, ignore_errors=True)
+    new.rename(OUT)
+    log(f"wrote {len(listing)} chunks, {total / 1e6:.2f} MB, {tris} building triangles; largest chunk {max(c[2] for c in listing) / 1e3:.0f} KB")
+
+
+if __name__ == "__main__":
+    main()
