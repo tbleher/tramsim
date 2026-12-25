@@ -1,13 +1,10 @@
 // Stop names as solid 3D letters on a mast beside the track.
 import * as THREE from 'three'
-import { Font } from 'three/addons/loaders/FontLoader.js'
-import { TextGeometry } from 'three/addons/geometries/TextGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import fontData from './signfont.json'
+import { textGeometry } from './letters.ts'
 import type { Ride } from './ride.ts'
 import { TRAM_LENGTH } from './tram.ts'
 
-const font = new Font(fontData as unknown as ConstructorParameters<typeof Font>[0])
 const letters = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#b8b8b8' })
 const board = new THREE.MeshLambertMaterial({ color: '#174a86' })
 const metal = new THREE.MeshLambertMaterial({ color: '#59616a' })
@@ -16,10 +13,7 @@ const metal = new THREE.MeshLambertMaterial({ color: '#59616a' })
 function panel(name: string, size: number) {
   const rows = name.split(/ (?=\()/), g = new THREE.Group()
   const parts = rows.map((row, i) => {
-    const t = new TextGeometry(row, { font, size, depth: size * .22, curveSegments: 4 })
-    t.computeBoundingBox()
-    const b = t.boundingBox!
-    return t.translate(-(b.min.x + b.max.x) / 2, ((rows.length - 1) / 2 - i) * size * 1.55 - size * .36, size * .08)
+    return textGeometry(row, size, size * .22).translate(0, ((rows.length - 1) / 2 - i) * size * 1.55, size * .19)
   })
   const text = new THREE.Mesh(mergeGeometries(parts), letters)
   text.geometry.computeBoundingBox()

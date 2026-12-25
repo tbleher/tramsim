@@ -37,6 +37,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
+- The tram is a Munich P 3.16 with p 3.17 trailer (`web/src/ptype.ts`), modelled in code from published dimensions and
+  photos. No photo, logo or coat of arms is copied; keep it that way. The body is a surface in (u, y), u running round the
+  outline, with real window openings. Avoid three's `ShapeGeometry` on it: it drops points along curved parts.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
 - Licences, checked 2026-12-25: LoD2, DGM1 and the MVG feed are CC BY 4.0, OpenStreetMap is ODbL (share-alike). The
@@ -49,6 +52,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: UI in German, choice of boarding stop, full line 19 (Pasing to St.-Veit-Straße, both directions,
   431 chunks, 17.5 MB). Added the test that nothing blocks the tram.
 - 2026-12-25: Licences checked, credits completed, licence page added. Code put under the MIT License.
+- 2026-12-25: Tram remodelled as the Munich P type with trailer, cab and interior.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; only line 19 has been built.

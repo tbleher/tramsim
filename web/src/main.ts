@@ -50,8 +50,8 @@ scene.add(tram.root)
 let index: Index, world: World
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
-let yaw = 0, pitch = 0, zoom = 26
-const look = { cab: [0, -.04], seat: [-.5, -.03], outside: [.22, .5] } as const
+let yaw = 0, pitch = 0, zoom = 15
+const look = { cab: [0, -.19], seat: [-.72, -.06], outside: [-2.6, .17] } as const
 
 function setView(v: View) {
   view = v
@@ -79,6 +79,7 @@ async function board(i: number, at = 0, stop = 0) {
     ride = new Ride(data)
     signs = makeSigns(ride)
     scene.add(signs)
+    tram.setLine(data.line, data.headsign)
     tram.root.visible = true
     t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
     waiting = true
@@ -146,7 +147,7 @@ function placeCamera() {
     camera.lookAt(aim)
     return
   }
-  eye.set(...(view === 'cab' ? [0, 2.15, -2.95] : [.62, 1.62, 2.05]) as [number, number, number])
+  eye.set(...(view === 'cab' ? [0, 2.32, -2.5] : [.8, 2.15, .95]) as [number, number, number])
   camera.position.copy(eye.applyQuaternion(g.quaternion)).add(g.position)
   camera.quaternion.copy(g.quaternion).multiply(turn.setFromEuler(euler.set(pitch, yaw, 0)))
 }
@@ -267,4 +268,5 @@ init()
 // for tests and curiosity in the console
 Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
+  look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },
   get stats() { return world?.stats }, get draw() { return { ...renderer.info.render, ...renderer.info.memory } } } })
