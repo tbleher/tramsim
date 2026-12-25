@@ -8,7 +8,7 @@ The result is a folder of static files. The web server runs no program of ours.
 ## Run it
 
     python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-    .venv/bin/python tools/build_data.py        # full line 19; downloads about 1.8 GB the first time
+    .venv/bin/python tools/build_data.py        # lines 16 to 19; downloads about 3.5 GB the first time
     cd web && npm install && npm run dev
 
 `npm test` checks the motion and the built data.
@@ -25,7 +25,7 @@ Opening `index.html` straight from disk does not work; it has to come from a web
 
 `--route LINE:FROM:TO` can be repeated, and `--route LINE` builds a whole line:
 
-    .venv/bin/python tools/build_data.py --route 19 --route 17:Sendlinger:Max-Weber-Platz    # line 17: not tried yet
+    .venv/bin/python tools/build_data.py --route 19 --route 17:Sendlinger:Max-Weber-Platz
 
 Stop names are matched from their start. Each successful run replaces the previous output, so name every
 line you want. Parsed building tiles are cached, so later runs take one to two minutes.

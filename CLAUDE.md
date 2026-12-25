@@ -31,10 +31,15 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Tram on the bridge: own deck between the abutments, LoD2 block removed. OSM sometimes tags only a tunnel for what
     passes below; then the LoD2 footprint is used.
   - Bridge above the tram: no own deck, LoD2 block thinned to a slab, ground below levelled.
+  - Road tagged as a tunnel below the tram, while DGM1 shows an open trench: the tram gets a deck (`passages`).
+  - DGM1 can leave cones of earth on roads below a bridge; roads there are levelled too.
+  - No parapet where another deck runs alongside.
   - Tram in an underpass (`tunnel=yes`): DGM1 shows the embankment on top, so it is dug out and gets a lid.
   - Other buildings across the track are opened up to a clear height.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
+- Lines are built together, so shared chunks exist once; the default of `--route` lists all lines built so far.
+- `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
 - The tram is a Munich P 3.16 with p 3.17 trailer (`web/src/ptype.ts`), modelled in code from published dimensions and
@@ -54,6 +59,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Licences checked, credits completed, licence page added. Code put under the MIT License.
 - 2026-12-25: Tram remodelled as the Munich P type with trailer, cab and interior.
 - 2026-12-25: Street View button: a plain link with position and viewing direction, no API key, pauses the ride.
+- 2026-12-25: Lines 16, 17 and 18 added (8 rides, 931 chunks, 36.4 MB). Timetable step reads `stop_times.txt` in two
+  passes (70 MB of memory instead of 6 GB). All 13 day lines are estimated at about 64 MB.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
-some side tracks have kinks; only tested in Chrome; only line 19 has been built.
+some side tracks have kinks; only tested in Chrome; only lines 16 to 19 have been built.

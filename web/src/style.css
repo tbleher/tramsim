@@ -10,7 +10,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #cfdde6; col
 h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balance; }
 #start p { margin: 0 0 1.25rem; }
 #start #message { margin: 0; min-height: 1.4em; }
-#lines { display: grid; gap: .5rem; margin-bottom: 1rem; }
+#lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1rem; }
 .card { background: #fff; border: 1px solid #c9d0d4; border-radius: 4px; }
 .card:hover { border-color: var(--ink); }
 .card label { display: flex; gap: .6rem; align-items: center; padding: 0 .9rem .75rem; font-size: .9rem; color: #4d5c68; }
@@ -43,3 +43,6 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #credits a { color: inherit; }
 @media (max-width: 40rem) { #upcoming, #hint { display: none; } #controls { bottom: 5.2rem; } #controls button, #controls a { padding: 0 .55rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
+@media (max-width: 40rem) {
+  #start { margin-top: 1rem; max-height: calc(100% - 8rem); }   /* the credits take four lines here */
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Turn open data into small static files the browser can stream.
 
+    .venv/bin/python tools/build_data.py                     # all lines built so far
     .venv/bin/python tools/build_data.py --route 19
     .venv/bin/python tools/build_data.py --route "19:Karlsplatz:Max-Weber-Platz"
 
@@ -459,10 +460,13 @@ def sort_osm(elements):
                 osm["bridge_ways"].append((line, width, 0 if foot else 1))
     # roads and paths that share an underpass with the tram are open to it
     under = unary_union([l for l, t in osm["tram"] if t.get("tunnel") == "yes"])
-    osm["tunnels"] = [(l, road_width(t), t["highway"]) for l, t in osm["tunnels"] if not under.is_empty and l.distance(under) < 25]
-    for l, w, hw in osm["tunnels"]:
-        foot = hw in ("footway", "path", "steps", "pedestrian", "cycleway")
-        osm["lines"].append(("path" if foot else "road", w, l))
+    tunnels = [(l, road_width(t), "path" if t["highway"] in ("footway", "path", "steps", "pedestrian", "cycleway") else "road")
+               for l, t in osm["tunnels"]]
+    osm["tunnels"] = [x for x in tunnels if not under.is_empty and x[0].distance(under) < 25]
+    osm["lines"] += [(kind, w, l) for l, w, kind in osm["tunnels"]]
+    # others may pass below the tram, see Bridges
+    tracks = unary_union([l for l, _ in osm["tram"]])
+    osm["passages"] = [x for x in tunnels if x not in osm["tunnels"] and x[0].intersects(tracks)]
     return osm
 
 
@@ -491,6 +495,7 @@ class Bridges:
                 self._deck(l.buffer(w / 2 + 2, cap_style="flat"), [l], rank == 2)
 
         # Bridges of the building model that meet the track: does the tram run on top or below?
+        on_bridge = {id(l) for l, _, _ in ways}
         for base, top in structures:
             pieces = self._along_track(base)
             if not pieces or self.covers(base):
@@ -502,6 +507,22 @@ class Bridges:
                 self._deck(base, pieces, True)
             else:
                 floors += [(l, 4.5) for l in pieces]
+                # the terrain model may leave a cone of earth on the roads beside the track
+                for kind, w, l in osm["lines"]:
+                    if kind == "road" and id(l) not in on_bridge and l.intersects(base):
+                        for part in self._inside(l, base):
+                            axis = self._axis(part)
+                            if axis and abs((axis[1] + axis[2]) / 2 - level) < 2 and self._dip(part, -1) > .5:
+                                floors.append((part, w / 2 + 1))
+
+        # Roads tagged as a tunnel below the tram: where the terrain model shows them as an open
+        # trench across the track, the tram gets a deck. Real tunnels leave the ground even.
+        passages = [(l, w, kind, l.buffer(w / 2 + 2, cap_style="flat")) for l, w, kind in osm["passages"]]
+        for poly in polygons(unary_union([x[3] for x in passages])):
+            pieces = self._along_track(poly.buffer(15))           # the trench is wider than the road
+            if pieces and not self.covers(poly) and max(map(self._dip, pieces)) > 1:
+                self._deck(unary_union([poly, *(l.buffer(3.5, cap_style="flat") for l in pieces)]), pieces, True)
+                osm["lines"] += [(kind, w, l) for l, w, kind, p in passages if p.intersects(poly)]
 
         # Underpasses: dig out the embankment and put a lid back on top.
         tunnels = [(l, 4.5) for l, t in osm["tram"] if t.get("tunnel") == "yes"] + [(l, w / 2 + 1.5) for l, w, _ in osm["tunnels"]]
@@ -524,9 +545,20 @@ class Bridges:
         return any(d.intersects(base) and d.intersection(base).area > .2 * base.area for d, _ in self.decks)
 
     def _along_track(self, poly):
-        g = self.tracks.intersection(poly)
+        return self._inside(self.tracks, poly)
+
+    @staticmethod
+    def _inside(lines, poly):
+        g = lines.intersection(poly)
         g = linemerge(g) if g.geom_type == "MultiLineString" else g
         return [l for l in getattr(g, "geoms", [g]) if l.geom_type == "LineString" and l.length > 3]
+
+    def _dip(self, l, sign=1):
+        """How far the terrain sinks below the straight way across; with sign -1, how far it rises above."""
+        if not (axis := self._axis(l)):
+            return 0
+        line, a, b = axis
+        return max(sign * (a + (b - a) * f - float(self.terrain.h(*line.interpolate(f, normalized=True).coords[0]))) for f in np.linspace(0, 1, 21))
 
     def _axis(self, l):
         """Extend a line at both ends to where the ground is even: (line, start height, end height)."""
@@ -579,6 +611,9 @@ class Bridges:
             return None
         hit = [i for i in self.tree.query(Point(x, y), predicate="intersects") if self.carries[i]]
         return max((self.height(i, x, y) for i in hit), default=None)
+
+    def deck_near(self, i, x, y):
+        return any(k != i for k in self.tree.query(Point(x, y).buffer(1), predicate="intersects"))
 
     def _reshape(self, poly, new):
         t = self.terrain
@@ -789,10 +824,10 @@ def ground_layers(shapes, tree, cx, cy, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default 19)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: 16, 17, 18, 19)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or ["19"])]
+    routes = [r.split(":") for r in (args.route or ["16", "17", "18", "19"])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
 
@@ -957,8 +992,9 @@ def main():
                     mx, my = (a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2
                     if ux <= mx < ux + CHUNK and uy <= my < uy + CHUNK:
                         ln = math.dist(a, b_) or 1
-                        out = float(terrain.h(mx + (b_[1] - a[1]) / ln * 3, my - (b_[0] - a[0]) / ln * 3))
-                        if bridges.height(i, mx, my) - out > 1.2:       # open side: gets a parapet
+                        side = mx + (b_[1] - a[1]) / ln * 3, my - (b_[0] - a[0]) / ln * 3
+                        # open side: gets a parapet, unless another deck runs alongside
+                        if bridges.height(i, mx, my) - float(terrain.h(*side)) > 1.2 and not bridges.deck_near(i, *side):
                             edges += [(x - ox, y - oy, bridges.height(i, x, y)) for x, y in (a, b_)]
         if dv:
             sec["dpos"], sec["didx"] = rel(dv, cx, cy, base), np.concatenate(di).astype("<u4").ravel()
