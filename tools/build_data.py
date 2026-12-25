@@ -136,19 +136,35 @@ def load_gtfs(lines):
     missing = set(lines) - {r["route_short_name"] for r in routes.values()}
     if missing:
         sys.exit(f"No such tram line in the MVG timetable: {', '.join(sorted(missing))}")
-    trips = {t["trip_id"]: t for t in rows("trips.txt") if t["route_id"] in routes}
-    use = collections.defaultdict(collections.Counter)
-    for t in trips.values():
-        use[routes[t["route_id"]]["route_short_name"], t["direction_id"]][t["shape_id"]] += 1
+    trips, use = {}, collections.defaultdict(collections.Counter)
+    for t in rows("trips.txt"):
+        if t["route_id"] in routes:
+            key = routes[t["route_id"]]["route_short_name"], t["direction_id"]
+            trips[t["trip_id"]] = key, t["shape_id"], t["route_id"]
+            use[key][t["shape_id"]] += 1
     shape_of = {k: c.most_common(1)[0][0] for k, c in use.items()}
     chosen = set(shape_of.values())
+
+    # stop_times.txt is huge: read it twice instead of keeping all trips in memory
+    def stop_times(wanted):
+        with z.open("stop_times.txt") as f:
+            r = csv.reader(io.TextIOWrapper(f, "utf-8-sig"))
+            head = next(r)
+            cols = [head.index(c) for c in ("trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time")]
+            for row in r:
+                if row[cols[0]] in wanted:
+                    yield [row[c] for c in cols]
+    first = {}
+    for trip, seq, _, _, dep in stop_times({i for i, (key, shape, _) in trips.items() if shape == shape_of[key]}):
+        if trip not in first or int(seq) < first[trip][0]:
+            first[trip] = int(seq), dep
+    best = {}
+    for trip, (_, dep) in first.items():
+        rank = abs(secs(dep) - 12 * 3600), trip
+        best[trips[trip][0]] = min(best.get(trips[trip][0], rank), rank)
     times = collections.defaultdict(list)
-    with z.open("stop_times.txt") as f:
-        text = io.TextIOWrapper(f, "utf-8-sig")
-        for r in csv.DictReader(text):
-            t = trips.get(r["trip_id"])
-            if t and t["shape_id"] in chosen:
-                times[r["trip_id"]].append(r)
+    for trip, seq, stop, arr, dep in stop_times({trip for _, trip in best.values()}):
+        times[trip].append((int(seq), stop, secs(arr), secs(dep)))
     stops = {s["stop_id"]: s for s in rows("stops.txt")}
     shapes = collections.defaultdict(list)
     for r in rows("shapes.txt"):
@@ -156,17 +172,14 @@ def load_gtfs(lines):
             shapes[r["shape_id"]].append((int(r["shape_pt_sequence"]), float(r["shape_pt_lon"]), float(r["shape_pt_lat"])))
     out = {}
     for (line, d), sid in shape_of.items():
-        cand = [i for i in times if trips[i]["shape_id"] == sid]
-        for i in cand:
-            times[i].sort(key=lambda r: int(r["stop_sequence"]))
-        best = min(cand, key=lambda i: (abs(secs(times[i][0]["departure_time"]) - 12 * 3600), i))
-        route = routes[trips[best]["route_id"]]
+        trip = best[line, d][1]
+        route = routes[trips[trip][2]]
         out[line, d] = {
             "color": "#" + (route.get("route_color") or "d8232a"),
             "shape": np.array([TO_UTM.transform(x, y) for _, x, y in sorted(shapes[sid])]),
-            "stops": [{"name": stops[r["stop_id"]]["stop_name"], "arr": secs(r["arrival_time"]), "dep": secs(r["departure_time"]),
-                       "xy": TO_UTM.transform(float(stops[r["stop_id"]]["stop_lon"]), float(stops[r["stop_id"]]["stop_lat"]))}
-                      for r in times[best]],
+            "stops": [{"name": stops[i]["stop_name"], "arr": arr, "dep": dep,
+                       "xy": TO_UTM.transform(float(stops[i]["stop_lon"]), float(stops[i]["stop_lat"]))}
+                      for _, i, arr, dep in sorted(times[trip])],
         }
         out[line, d]["headsign"] = out[line, d]["stops"][-1]["name"]
     return out
