@@ -18,6 +18,7 @@ export interface Phase { tram: TramState; cross: CarState; along: CarState }
 
 const EARLY = 8                     // s between "go" and the tram's front reaching the signal
 const CLEAR = 5                     // yellow and all red before that
+const PAUSE = 20                    // with less time between two trams the lights stay as they are
 const GREEN_CROSS = 30, CYCLE = 62  // free cycle without a tram
 
 /** Both directions without a tram; u runs from 0 to CYCLE. */
@@ -30,26 +31,39 @@ function free(u: number): { cross: CarState; along: CarState } {
 }
 const cycle = (u: number) => ((u % CYCLE) + CYCLE) % CYCLE
 
+const offsetOf = (light: number) => light * 23       // crossings do not change in step
+
 export class LightPlan {
   readonly lights: TrafficLight[]
-  private windows: { from: number; to: number; offset: number }[]
+  private windows: { from: number; to: number; phase: number }[][]      // phase of the free cycle at `from`
 
-  constructor(lights: TrafficLight[], ride: Ride, tramLength: number) {
+  /** passes: when other trams are on each crossing, in ride time. */
+  constructor(lights: TrafficLight[], ride: Ride, tramLength: number, passes: [from: number, to: number][][] = []) {
     this.lights = lights
     this.windows = lights.map((l, i) => {
-      const offset = i * 23, to = timeAt(ride, l.end + tramLength / 2)
-      let from = timeAt(ride, l.s - tramLength / 2) - EARLY - CLEAR
-      const { cross, along } = free(cycle(offset + from))
-      if (cross === 'redyellow' || along === 'redyellow') from -= 1      // must not fall back to red
-      return { from, to, offset }
+      const trams = [[timeAt(ride, l.s - tramLength / 2), timeAt(ride, l.end + tramLength / 2)], ...passes[i] ?? []]
+        .map(([a, b]) => ({ from: a - EARLY - CLEAR, to: b, phase: 0 })).sort((a, b) => a.from - b.from)
+      const list: typeof trams = []
+      for (const w of trams) {
+        const before = list[list.length - 1]
+        if (before && w.from - before.to < PAUSE) { before.to = Math.max(before.to, w.to); continue }
+        const phase = (t: number) => before ? cycle(CYCLE - 5 + t - before.to) : cycle(offsetOf(i) + t)
+        // a side about to turn green, or green for a moment only, stays red instead
+        for (const green of [CYCLE - 1, GREEN_CROSS + 4]) {
+          const since = cycle(phase(w.from) - green)
+          if (since < 6) w.from -= since + .1
+        }
+        list.push({ ...w, phase: phase(w.from) })
+      }
+      return list
     })
   }
 
   at(i: number, t: number): Phase {
-    const { from, to, offset } = this.windows[i]
-    if (t >= to) return { tram: t < to + 3 ? 'caution' : 'stop', ...free(cycle(CYCLE - 5 + t - to)) }
-    if (t < from) return { tram: 'stop', ...free(cycle(offset + t)) }
-    const was = free(cycle(offset + from)), since = t - from
+    const w = this.windows[i].findLast(x => x.from <= t)
+    if (!w) return { tram: 'stop', ...free(cycle(offsetOf(i) + t)) }
+    if (t >= w.to) return { tram: t < w.to + 3 ? 'caution' : 'stop', ...free(cycle(CYCLE - 5 + t - w.to)) }
+    const was = free(w.phase), since = t - w.from
     const lit = (s: CarState) => s === 'green' || s === 'yellow'
     const cross: CarState = since < 3 && lit(was.cross) ? 'yellow' : 'red'
     const along: CarState = was.along === 'green' ? 'green' : since < 3 && was.along === 'yellow' ? 'yellow'

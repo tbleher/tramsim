@@ -4,6 +4,7 @@ import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
+import { OtherTrams } from './others.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
 import { DAYS, departure, munichNow, nextTrip, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
@@ -34,7 +35,8 @@ air.setTime(today.time)
 scene.add(air.root)
 
 // ---------------------------------------------------------------- state
-let index: Index, world: World
+let index: Index, world: World, others: OtherTrams
+let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
@@ -56,7 +58,7 @@ async function getJson<T>(file: string, query = ''): Promise<T> {
 }
 
 let boarding = false
-async function board(i: number, at = 0, stop = 0, trip?: Trip) {
+async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
   if (boarding) return
   boarding = true
   const info = index.lines[i]
@@ -70,6 +72,8 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip) {
     lights = new TrafficLights(ride)
     scene.add(signs, lights.root)
     air.setRide(ride)
+    others.start(i, trip, day)
+    boarded = performance.now()
     tram.setLine(data.line, data.headsign)
     tram.root.visible = true
     t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
@@ -89,6 +93,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip) {
 }
 function leave() {
   ride = null
+  others.clear()
   $('hud').hidden = true
   $('start').hidden = false
   $('rides').querySelector<HTMLButtonElement>('button')?.focus()
@@ -173,11 +178,12 @@ function frame(now: number) {
     const st = ride.at(t), here = ride.point(st.s)
     const ahead = dist.map(d => ride!.point(Math.min(st.s + d, ride!.length)))
     world.update(here, ahead)
-    if (waiting && world.progress(here) === 1) {
+    if (waiting && world.progress(here) === 1 && (others.ready || performance.now() - boarded > 5000)) {
       waiting = false
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }
     tram.place(ride, st.s)
+    others.update(ride.start + t, ride, st.s)
     lights?.update(t)
     placeCamera()
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
@@ -294,7 +300,7 @@ function rideCard(l: Index['lines'][number], i: number) {
   pick.onchange = () => fill(list.length ? Number(when.value) : undefined)                 // same tram, other stop
   when.onchange = () => { wish = departure(list[Number(when.value)], Number(pick.value)); show() }
   refresh.push(() => fill())
-  b.onclick = () => board(i, 0, Number(pick.value), list[Number(when.value)])
+  b.onclick = () => board(i, 0, Number(pick.value), list[Number(when.value)], Number($<HTMLSelectElement>('day').value))
   return card
 }
 const loaded = new Map<string, Promise<Timetable>>()
@@ -319,6 +325,9 @@ async function init() {
   }
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
+  others = new OtherTrams(index, DATA)
+  others.onPlan = traffic => lights?.setTraffic(traffic.passes)
+  scene.add(others.root)
   const names = [...new Set(index.lines.map(l => l.line))]
   $('lines').replaceChildren(...names.map(name => {
     const b = document.createElement('button')
@@ -341,7 +350,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

@@ -23,23 +23,43 @@ const MIN_DWELL = 12        // when late
 
 interface Leg { t0: number; t1: number; s0: number; times: Float64Array; v: Float64Array; ds: number }
 
-export class Ride {
-  readonly data: LineData
+/** A line in space, by distance along it. */
+export class Track {
   readonly length: number
+  private path: number[]    // x, y, height triples
+  private cum: Float64Array
+
+  constructor(path: number[]) {
+    const n = path.length / 3
+    this.path = path
+    this.cum = new Float64Array(n)
+    for (let i = 1; i < n; i++)
+      this.cum[i] = this.cum[i - 1] + Math.hypot(path[3 * i] - path[3 * i - 3], path[3 * i + 1] - path[3 * i - 2])
+    this.length = this.cum[n - 1]
+  }
+
+  /** Position on the track in local metres (x east, y north, z up). */
+  point(s: number): { x: number; y: number; z: number } {
+    const c = this.cum, p = this.path
+    let lo = 0, hi = c.length - 1
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m }
+    const f = (s - c[lo]) / (c[hi] - c[lo])         // beyond the ends this extrapolates
+    const at = (k: number) => p[3 * lo + k] + (p[3 * hi + k] - p[3 * lo + k]) * f
+    return { x: at(0), y: at(1), z: at(2) }
+  }
+}
+
+export class Ride extends Track {
+  readonly data: LineData
   readonly start: number    // clock time (s after midnight) at t = 0
   readonly duration: number
   readonly arrivals: number[] = []
   readonly departures: number[] = []
-  private cum: Float64Array
   private legs: Leg[] = []
 
   constructor(data: LineData) {
+    super(data.path)
     this.data = data
-    const p = data.path, n = p.length / 3
-    this.cum = new Float64Array(n)
-    for (let i = 1; i < n; i++)
-      this.cum[i] = this.cum[i - 1] + Math.hypot(p[3 * i] - p[3 * i - 3], p[3 * i + 1] - p[3 * i - 2])
-    this.length = this.cum[n - 1]
 
     const stops = data.stops
     this.start = stops[0].dep - DWELL
@@ -85,16 +105,6 @@ export class Ride {
     let turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)
     turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))
     return Math.max(V_MIN, Math.min(V_MAX, Math.sqrt(LATERAL * 8 / Math.max(turn, 1e-4))))
-  }
-
-  /** Position on the track in local metres (x east, y north, z up). */
-  point(s: number): { x: number; y: number; z: number } {
-    const c = this.cum, p = this.data.path
-    let lo = 0, hi = c.length - 1
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m }
-    const f = (s - c[lo]) / (c[hi] - c[lo])         // beyond the ends this extrapolates
-    const at = (k: number) => p[3 * lo + k] + (p[3 * hi + k] - p[3 * lo + k]) * f
-    return { x: at(0), y: at(1), z: at(2) }
   }
 
   at(t: number): State {

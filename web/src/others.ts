@@ -1,0 +1,116 @@
+// Draws the other trams: detailed ones nearby, simple shapes in the distance.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Index } from './format.ts'
+import { cabin, HALF_LENGTH } from './ptype.ts'
+import { Track, type Ride } from './ride.ts'
+import { put, Tram, TRAM_LENGTH } from './tram.ts'
+import { SIGHT, whereabouts, type Traffic } from './traffic.ts'
+import type { Order, Plan } from './traffic-worker.ts'
+import type { Trip } from './timetable.ts'
+
+const CLOSE = 110, FAR = 130          // m; a tram becomes detailed at the first and simple again at the second
+const SECTIONS = 4, MOST = 24         // simple trams drawn at once
+
+export class OtherTrams {
+  readonly root = new THREE.Group()
+  /** Told when a plan is ready; the traffic lights need it. */
+  onPlan?: (t: Traffic) => void
+  traffic?: Traffic
+  ready = true                        // nothing is being planned
+  private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
+  private tracks: Track[] = []
+  private order = 0
+  private pool: { tram: Tram; line: number; used: number }[] = []      // used: index of the tram shown, or -1
+  private far: THREE.InstancedMesh
+  private panes: THREE.InstancedMesh
+  private paneMaterial = new THREE.MeshBasicMaterial()
+  private spot = new THREE.Object3D()
+
+  constructor(private index: Index, private dir: string) {
+    const { body, panes } = simple()
+    this.far = new THREE.InstancedMesh(body, new THREE.MeshLambertMaterial({ vertexColors: true }), MOST * SECTIONS)
+    this.panes = new THREE.InstancedMesh(panes, this.paneMaterial, MOST * SECTIONS)
+    for (const o of [this.far, this.panes]) { o.frustumCulled = false; o.count = 0; this.root.add(o) }
+    this.worker.onmessage = (e: MessageEvent<Plan>) => {
+      const { id, traffic, paths, error } = e.data
+      if (id !== this.order) return                    // the passenger has changed trams meanwhile
+      this.ready = true
+      if (!traffic) return console.warn('no other trams:', error)
+      if (!this.tracks.length) this.tracks = paths!.map(p => new Track(p))
+      this.traffic = traffic
+      this.onPlan?.(traffic)
+    }
+    this.worker.onerror = () => { this.ready = true }
+  }
+
+  /** Plan the trams around a ride. */
+  start(mine: number, trip: Trip | undefined, day: number) {
+    this.clear()
+    this.ready = false
+    const url = (f: string) => new URL(`${this.dir}${f}?v=${this.index.version}`, document.baseURI).href
+    this.worker.postMessage({ id: ++this.order, mine, trip, day, files: this.index.lines.map(l => [url(l.file), url(l.times)]) } satisfies Order)
+  }
+
+  clear() {
+    this.traffic = undefined
+    this.far.count = this.panes.count = 0
+    for (const p of this.pool) { p.used = -1; p.tram.root.visible = false }
+  }
+
+  /** clock: seconds after midnight; s: where the passenger's tram is on its ride. */
+  update(clock: number, ride: Ride, s: number) {
+    if (!this.traffic) return
+    const here = ride.point(s), { runs, trams } = this.traffic
+    this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
+    let n = 0
+    trams.forEach((o, i) => {
+      const run = runs[o.run], at = whereabouts(run, o.start, clock), shown = this.pool.find(p => p.used === i)
+      const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
+      const d = p ? Math.hypot(p.x - here.x, p.y - here.y) : Infinity
+      if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run.line)).tram.place(track, at)
+      else {
+        if (shown) { shown.used = -1; shown.tram.root.visible = false }
+        if (d > SIGHT || n + SECTIONS > MOST * SECTIONS) return
+        for (let k = 0; k < SECTIONS; k++, n++) {
+          put(this.spot, track, at + TRAM_LENGTH / 2 - (k + .5) * HALF_LENGTH, 2.4)
+          this.spot.updateMatrix()
+          this.far.setMatrixAt(n, this.spot.matrix)
+          this.panes.setMatrixAt(n, this.spot.matrix)
+        }
+      }
+    })
+    if (n || this.far.count) this.far.instanceMatrix.needsUpdate = this.panes.instanceMatrix.needsUpdate = true
+    this.far.count = this.panes.count = n
+  }
+
+  /** A detailed tram that is free, best one with the right signs already. */
+  private fetch(i: number, line: number) {
+    const free = this.pool.filter(p => p.used < 0)
+    let p = free.find(p => p.line === line) ?? (this.pool.length >= 6 ? free[0] : undefined)
+    if (!p) {
+      this.pool.push(p = { tram: new Tram(), line: -1, used: -1 })
+      this.root.add(p.tram.root)
+    }
+    if (p.line !== line) p.tram.setLine(this.index.lines[line].line, this.index.lines[line].headsign)
+    p.line = line
+    p.used = i
+    p.tram.root.visible = true
+    return p
+  }
+}
+const LIT = new THREE.Color('#ffe6b0')
+
+/** A quarter of a train for the distance: coloured bands, and the windows on their own because they shine at night. */
+function simple() {
+  const box = (color: string, w: number, h: number, l: number, y: number) => {
+    const g = new THREE.BoxGeometry(w, h, l).translate(0, y, 0).toNonIndexed(), c = new THREE.Color(color)
+    g.deleteAttribute('uv')
+    return g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: 3 * g.attributes.position.count }, (_, i) => c.toArray()[i % 3]), 3))
+  }
+  const l = HALF_LENGTH
+  const body = mergeGeometries([box('#26292c', 2, .4, l - 1, .4), box('#3a80c8', 2.34, 1.2, l - .15, 1.12), box('#efe8cf', 2.34, 1.14, l - .15, 2.29), box('#4b555f', 2.2, .3, l - .3, 3)])
+  const panes = new THREE.BoxGeometry(2.38, .78, l - 1.1).translate(0, 2.23, 0)
+  const ends = new THREE.BoxGeometry(1.8, .78, l - .11).translate(0, 2.23, 0)
+  return { body, panes: mergeGeometries([panes, ends]) }
+}

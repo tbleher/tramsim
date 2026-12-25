@@ -36,6 +36,7 @@ const height = (bottom: number, fromTop: number) => bottom + .03 + (2.5 - fromTo
 export class TrafficLights {
   readonly root = new THREE.Group()
   private plan: LightPlan
+  private ride: Ride
   private shown: string[] = []
   private carLamps: THREE.InstancedMesh
   private tramLamps: THREE.InstancedMesh
@@ -43,6 +44,7 @@ export class TrafficLights {
 
   constructor(ride: Ride) {
     const lights = ride.data.lights ?? [], cars = lights.flatMap(l => l.cars), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1)
+    this.ride = ride
     this.plan = new LightPlan(lights, ride, TRAM_LENGTH)
     const up = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion(), roll = new THREE.Quaternion(), out = new THREE.Vector3(0, 0, 1)
     const carPosts = new THREE.InstancedMesh(post(CAR_BOTTOM), box, cars.length), tramPosts = new THREE.InstancedMesh(post(TRAM_BOTTOM), box, lights.length)
@@ -75,6 +77,9 @@ export class TrafficLights {
     this.root.add(carPosts, tramPosts, this.carLamps, this.tramLamps)
     this.update(0)
   }
+
+  /** Take the other trams into account. */
+  setTraffic(passes: [number, number][][]) { this.plan = new LightPlan(this.plan.lights, this.ride, TRAM_LENGTH, passes) }
 
   update(t: number) {
     const c = new THREE.Color()

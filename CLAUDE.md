@@ -68,6 +68,13 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Street lamps are invented: one every 32 m above the track; only the 8 nearest are real lights.
   - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
   - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
+- Other trams: `planTraffic()` in `web/src/traffic.ts` plans them before the ride in a worker (`traffic-worker.ts`, loads
+  all lines once, about 0.9 MB compressed, plans in about 1 s). They follow the timetable; a tram that would touch ours
+  or another one runs up to 150 s earlier or later for the whole ride, or is left out if nothing fits. Nobody reacts
+  during the ride, so positions stay a pure function of time and skipping works. Our own tram is never changed.
+  - `web/src/others.ts` draws them: full model within 110 m, instanced boxes up to 650 m. All `Tram`s share geometry.
+  - Lights of our ride also go with other trams on the same crossing in our direction or against it (`passes`), not
+    with trams crossing our way.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -91,7 +98,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Tram signals and car traffic lights.
 - 2026-12-25: Choice of day (Monday to Sunday, Feiertag) and departure; the default is the next tram in Munich time.
 - 2026-12-25: Light follows the time of day and season: dusk, night, lit windows, street lamps, headlight.
+- 2026-12-25: Other trams run to the timetable.
 
-Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
+Known limits: other trams appear and vanish at the ends of their lines (no turning loops in the data); about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
 changes when lines are added.

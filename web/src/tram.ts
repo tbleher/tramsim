@@ -1,7 +1,8 @@
 // The train: motor car and trailer, two halves each, placed on the track.
 import * as THREE from 'three'
 import { buildBogie, buildHalf, buildSigns, HALF_LENGTH, type HalfSpec } from './ptype.ts'
-import type { Ride } from './ride.ts'
+import { TRAM_LENGTH } from './traffic.ts'
+import type { Track } from './ride.ts'
 
 const TRAIN: HalfSpec[] = [
   { kind: 'front', backwards: false, motor: true, number: '2021' },
@@ -9,9 +10,11 @@ const TRAIN: HalfSpec[] = [
   { kind: 'middle', backwards: false, motor: false, number: '3004' },
   { kind: 'tail', backwards: true, motor: false, number: '3004' },
 ]
-export const TRAM_LENGTH = TRAIN.length * HALF_LENGTH
+export { TRAM_LENGTH }
 const PIVOT = 2.4          // the body follows the track at these points either side of the middle
 const AXLE = .9
+
+let parts: { halves: THREE.Group[]; bogie: THREE.Group } | undefined
 
 export class Tram {
   readonly root = new THREE.Group()
@@ -20,9 +23,10 @@ export class Tram {
   private signs: THREE.Group[] = []
 
   constructor() {
-    for (const spec of TRAIN) {
-      this.sections.push(buildHalf(spec))
-      this.bogies.push(buildBogie())
+    parts ??= { halves: TRAIN.map(buildHalf), bogie: buildBogie() }
+    for (const h of parts.halves) {                     // all trams share their shapes
+      this.sections.push(h.clone())
+      this.bogies.push(parts.bogie.clone())
     }
     this.root.add(...this.sections, ...this.bogies)
   }
@@ -40,18 +44,19 @@ export class Tram {
   }
 
   /** Put the middle of the train at s. */
-  place(ride: Ride, s: number) {
+  place(track: Track, s: number) {
     TRAIN.forEach((_, k) => {
       const middle = s + TRAM_LENGTH / 2 - (k + .5) * HALF_LENGTH
-      put(this.sections[k], ride, middle, PIVOT)
-      put(this.bogies[k], ride, middle, AXLE)
+      put(this.sections[k], track, middle, PIVOT)
+      put(this.bogies[k], track, middle, AXLE)
     })
   }
 }
 
 const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), m = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0)
-function put(g: THREE.Object3D, ride: Ride, s: number, reach: number) {
-  const a = ride.point(s + reach), b = ride.point(s - reach)
+/** Set something on the rails; it touches them `reach` metres before and behind s. */
+export function put(g: THREE.Object3D, track: Track, s: number, reach: number) {
+  const a = track.point(s + reach), b = track.point(s - reach)
   f.set(a.x - b.x, a.z - b.z, b.y - a.y).normalize()
   r.crossVectors(f, UP).normalize()
   u.crossVectors(r, f)

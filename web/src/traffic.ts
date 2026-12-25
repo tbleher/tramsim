@@ -1,0 +1,153 @@
+// The other trams around a ride. Pure maths: everything is planned before the ride, nothing reacts during it.
+//
+// All trams follow the timetable, which is only good to half a minute, so some would touch where lines share or
+// cross tracks. Such a tram runs a little earlier or later all day; the passenger's own tram never changes.
+import { Ride, Track, type LineData } from './ride.ts'
+import { withTrip, type Timetable } from './timetable.ts'
+
+export const TRAM_LENGTH = 33.4
+export const SIGHT = 650            // m; the haze hides everything further away
+const TICK = 2                      // s between the moments that are compared
+const GAP = 5                       // m kept free before and behind a tram
+const WIDTH = 2.3                   // m; tracks closer than this cannot be used by two trams at once
+const NEAR = 300                    // m; closer than this no two trams may touch
+const SHIFTS = [0, ...Array.from({ length: 15 }, (_, i) => [10 * (i + 1), -10 * (i + 1)]).flat()]
+export const STEP = .5              // s between samples of a run
+
+export interface LineFiles { data: LineData; table: Timetable }
+/** One way of driving a line: distance along the track every STEP seconds. */
+export interface Run { line: number; s: Float32Array }
+export interface OtherTram { run: number; start: number }           // clock time of the run's first sample
+export interface Traffic {
+  runs: Run[]; trams: OtherTram[]
+  passes: [from: number, to: number][][]                            // per traffic light of the ride, in ride time
+  dropped: number; shifted: number
+}
+
+/** Distance along the track at a moment, or NaN if the tram is not in service. */
+export function whereabouts(run: Run, start: number, clock: number): number {
+  const u = (clock - start) / STEP, i = Math.floor(u)
+  if (u < 0 || i + 1 >= run.s.length) return NaN
+  return run.s[i] + (run.s[i + 1] - run.s[i]) * (u - i)
+}
+
+/** Points along the middle of a tram, as offsets from its centre. */
+const BODY = Array.from({ length: Math.ceil((TRAM_LENGTH + 2 * GAP) / 2) + 1 }, (_, i, a = 0) => a + i * 2 - (TRAM_LENGTH + 2 * GAP) / 2)
+
+/** Track points at every metre, for speed. */
+class Rail {
+  readonly x: Float64Array; readonly y: Float64Array
+  constructor(track: Track) {
+    const n = Math.ceil(track.length) + 81
+    this.x = new Float64Array(n); this.y = new Float64Array(n)
+    for (let i = 0; i < n; i++) { const p = track.point(i - 40); this.x[i] = p.x; this.y[i] = p.y }
+  }
+  index(s: number) { return Math.max(0, Math.min(this.x.length - 1, Math.round(s + 40))) }
+}
+export function touching(a: Rail, sa: number, b: Rail, sb: number): boolean {
+  const ia = a.index(sa), ib = b.index(sb), reach = TRAM_LENGTH + 2 * GAP + WIDTH
+  if (Math.abs(a.x[ia] - b.x[ib]) > reach || Math.abs(a.y[ia] - b.y[ib]) > reach) return false
+  for (const u of BODY) {
+    const i = a.index(sa + u), x = a.x[i], y = a.y[i]
+    for (const v of BODY) {
+      const j = b.index(sb + v), dx = x - b.x[j], dy = y - b.y[j]
+      if (dx * dx + dy * dy < WIDTH * WIDTH) return true
+    }
+  }
+  return false
+}
+export { Rail }
+
+export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: number): Traffic {
+  const rails = files.map(f => new Rail(new Track(f.data.path)))
+  const ticks = Math.floor(ride.duration / TICK) + 1, own = Float64Array.from({ length: ticks }, (_, i) => ride.at(i * TICK).s)
+  const runs: Run[] = [], known = new Map<string, number>()
+  const runOf = (line: number, profile: number) => {
+    const key = `${line} ${profile}`
+    let k = known.get(key)
+    if (k === undefined) {
+      const { data, table } = files[line], r = new Ride(withTrip(data, { start: 0, times: table.profiles[profile] }))
+      known.set(key, k = runs.length)
+      runs.push({ line, s: Float32Array.from({ length: Math.floor(r.duration / STEP) + 1 }, (_, i) => r.at(i * STEP).s) })
+    }
+    return k
+  }
+
+  /** The ticks at which a tram can be seen, with its place. */
+  const sightings = (run: Run, start: number) => {
+    const list: [tick: number, s: number, distance: number][] = [], rail = rails[run.line], me = rails[mine]
+    const from = Math.max(0, Math.ceil((start - ride.start) / TICK)), to = Math.min(ticks - 1, Math.floor((start + run.s.length * STEP - ride.start) / TICK))
+    for (let k = from; k <= to; k++) {
+      const s = whereabouts(run, start, ride.start + k * TICK)
+      if (Number.isNaN(s)) continue
+      const i = rail.index(s), j = me.index(own[k]), d = Math.hypot(rail.x[i] - me.x[j], rail.y[i] - me.y[j])
+      if (d < SIGHT) list.push([k, s, d])
+    }
+    return list
+  }
+
+  const wanted: { run: number; start: number; nearest: number }[] = []
+  files.forEach(({ table }, line) => {
+    for (const [departure, profile] of table.lists[table.days[day]]) {
+      const start = departure - (ride.data.stops[0].dep - ride.start)              // trams wait before they leave
+      if (start > ride.start + ride.duration + 200 || start + table.profiles[profile].at(-1)! + 400 < ride.start) continue
+      if (line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue        // that is us
+      const run = runOf(line, profile), seen = sightings(runs[run], start)
+      if (seen.length) wanted.push({ run, start, nearest: Math.min(...seen.map(x => x[2])) })
+    }
+  })
+  // those we come closest to choose first
+  wanted.sort((a, b) => a.nearest - b.nearest)
+  const taken: { line: number; s: number }[][] = Array.from({ length: ticks }, () => [])
+  const trams: OtherTram[] = []
+  let dropped = 0, shifted = 0
+  for (const w of wanted) {
+    const run = runs[w.run], rail = rails[run.line]
+    const fits = (seen: [number, number, number][], strict: boolean) => seen.every(([k, s, d]) => !touching(rail, s, rails[mine], own[k])
+      && (!strict && d > NEAR || taken[k].every(o => !touching(rail, s, rails[o.line], o.s))))
+    let done = false
+    for (const strict of [true, false]) {
+      for (const shift of SHIFTS) {
+        const seen = sightings(run, w.start + shift)
+        if (!fits(seen, strict)) continue
+        trams.push({ run: w.run, start: w.start + shift })
+        for (const [k, s] of seen) taken[k].push({ line: run.line, s })
+        if (shift) shifted++
+        done = true
+        break
+      }
+      if (done) break
+    }
+    if (!done) dropped++
+  }
+  return { runs, trams, dropped, shifted, passes: passes(ride, rails, mine, runs, trams) }
+}
+
+/** When other trams going our way or towards us are on the crossings of the ride. */
+function passes(ride: Ride, rails: Rail[], mine: number, runs: Run[], trams: OtherTram[]): [number, number][][] {
+  const me = rails[mine], heading = (r: Rail, s: number) => { const i = r.index(s - 3), j = r.index(s + 3); return Math.atan2(r.y[j] - r.y[i], r.x[j] - r.x[i]) }
+  return (ride.data.lights ?? []).map(l => {
+    const middle = (l.s + l.end) / 2, half = (l.end - l.s) / 2, i = me.index(middle), a = heading(me, middle)
+    // the part of every other line that runs over this crossing beside or on our track
+    const spans = rails.map(r => {
+      let best = 6, at = NaN
+      for (let k = 0; k < r.x.length; k += 2) {
+        const d = Math.hypot(r.x[k] - me.x[i], r.y[k] - me.y[i])
+        if (d < best && Math.abs(Math.cos(heading(r, k - 40) - a)) > .8) { best = d; at = k - 40 }
+      }
+      return at
+    })
+    const out: [number, number][] = []
+    for (const o of trams) {
+      const run = runs[o.run], at = spans[run.line]
+      if (Number.isNaN(at)) continue
+      const reach = half + TRAM_LENGTH / 2, from = run.s.findIndex(s => s > at - reach)
+      let to = from < 0 ? -1 : run.s.findIndex(s => s > at + reach)
+      if (from < 0) continue
+      if (to < 0) to = run.s.length
+      const t0 = o.start + from * STEP - ride.start, t1 = o.start + to * STEP - ride.start
+      if (t1 > 0 && t0 < ride.duration) out.push([t0, t1])
+    }
+    return out
+  })
+}
