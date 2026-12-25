@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
+import { LightPlan, type CarState } from '../src/lights.ts'
 import { Ride, type LineData } from '../src/ride.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
@@ -114,6 +115,29 @@ test('nothing stands in the way of the tram', { skip: real }, () => {
     }
   }
   assert.deepEqual([...hits].slice(0, 20), [])
+})
+test('traffic lights always let the tram pass and never jump', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), LEN = 33.4
+  const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
+  for (const l of index.lines) {
+    const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8'))), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
+    assert.ok(lights.length > 3, l.file)
+    lights.forEach((x, i) => { if (i) assert.ok(x.s > lights[i - 1].s, `${l.file}: signals out of order`) })
+    // a waiting tram has its signal ahead of it
+    for (const x of lights) for (const s of r.data.stops) assert.ok(Math.abs(s.s + LEN / 2 - x.s) > 1, `${l.file}: signal at the front of the tram, ${s.name}`)
+    let old: ReturnType<LightPlan['at']>[] = []
+    for (let t = 0; t < r.duration; t += .5) {
+      const s = r.at(t).s, now = lights.map((_, i) => plan.at(i, t))
+      now.forEach((p, i) => {
+        const x = lights[i], where = `${l.file}, signal at ${x.s} m, ${t} s`
+        if (s + LEN / 2 > x.s + .1 && s - LEN / 2 < x.end - .1) assert.equal(p.tram, 'go', where)
+        if (p.tram === 'go') assert.equal(p.cross, 'red', where)
+        assert.ok(p.cross === 'red' || p.along === 'red', `${where}: both ways open`)
+        for (const k of ['cross', 'along'] as const) if (old[i] && old[i][k] !== p[k]) assert.ok(next[old[i][k]].includes(p[k]), `${where}: ${old[i][k]} to ${p[k]}`)
+      })
+      old = now
+    }
+  }
 })
 test('street name signs stand clear of the tram', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/signfont.json', import.meta.url), 'utf8')).glyphs

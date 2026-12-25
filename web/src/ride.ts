@@ -1,10 +1,13 @@
 // Where is the tram at time t? Pure maths, no rendering, so it can be tested alone.
 
+import type { TrafficLight } from './lights.ts'
+
 export interface Stop { name: string; s: number; arr: number; dep: number }
 export interface LineData {
   line: string; color: string; headsign: string; step: number
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
+  lights?: TrafficLight[]
 }
 export interface State {
   s: number                 // metres along the path, middle of the tram

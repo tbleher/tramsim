@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
+import { TrafficLights } from './lightposts.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
 import { AHEAD, World } from './world.ts'
@@ -50,6 +51,7 @@ scene.add(tram.root)
 // ---------------------------------------------------------------- state
 let index: Index, world: World
 let ride: Ride | null = null, signs: THREE.Group | null = null
+let lights: TrafficLights | null = null
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
 const look = { cab: [0, -.19], seat: [-.72, -.06], outside: [-2.6, .17] } as const
@@ -79,7 +81,9 @@ async function board(i: number, at = 0, stop = 0) {
     if (signs) { scene.remove(signs); disposeSigns(signs) }
     ride = new Ride(data)
     signs = makeSigns(ride)
-    scene.add(signs)
+    if (lights) { scene.remove(lights.root); lights.dispose() }
+    lights = new TrafficLights(ride)
+    scene.add(signs, lights.root)
     tram.setLine(data.line, data.headsign)
     tram.root.visible = true
     t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
@@ -185,6 +189,7 @@ function frame(now: number) {
     world.update(here, ahead)
     if (waiting && world.progress(here) === 1) waiting = false
     tram.place(ride, st.s)
+    lights?.update(t)
     placeCamera()
     if ((odd = !odd)) {
       sun.target.position.set(here.x, here.z, -here.y)
@@ -302,7 +307,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },
   get stats() { return world?.stats }, get draw() { return { ...renderer.info.render, ...renderer.info.memory } } } })

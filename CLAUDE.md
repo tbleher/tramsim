@@ -51,6 +51,11 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Street name signs (`street_signs()`, `web/src/streetsigns.ts`): names and crossings are from OSM, the positions are
   guessed: a free corner next to the kerbs, for crossings within 60 m of a line. They sit in the chunk header (`signs`);
   the client draws each chunk's names on one texture and keeps it only within about 200 m.
+- Traffic lights: `tram_signals()` and `car_lights()` place them, stored per ride in `line_*.json` (`lights`), so only
+  crossings of the current line have them. OSM knows where lights exist; posts and sides are derived from the roads.
+  `web/src/lights.ts` computes their state purely from the ride time: they follow the tram, which never waits at one.
+  Pedestrian lights are left out on purpose. `web/src/lightposts.ts` draws them.
+- Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
 - Licences, checked 2026-12-25: LoD2, DGM1 and the MVG feed are CC BY 4.0, OpenStreetMap is ODbL (share-alike). The
@@ -70,6 +75,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Start page: choose the line, then direction and stop. All 13 day lines built (12, 14, 16 to 21, 23, 25, 27
   to 29: 26 rides, 1571 chunks, 59.3 MB). Night lines are not included.
 - 2026-12-25: Street name signs (687 posts, 1531 plates).
+- 2026-12-25: Tram signals and car traffic lights.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
