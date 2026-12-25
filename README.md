@@ -19,6 +19,7 @@ The result is a folder of static files. The web server runs no program of ours.
 
 Copy `web/dist/` to any folder that nginx or Apache serves. It includes the city data and works from a
 subfolder. No special headers are needed: the chunk files are already compressed and the page unpacks them.
+`tools/deploy_web.sh` does this for our own server, with settings for Apache from `tools/htaccess`.
 Opening `index.html` straight from disk does not work; it has to come from a web server.
 
 ## More of the network

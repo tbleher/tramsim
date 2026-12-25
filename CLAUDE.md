@@ -75,6 +75,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - `web/src/others.ts` draws them: full model within 110 m, instanced boxes up to 650 m. All `Tram`s share geometry.
   - Lights of our ride also go with other trams on the same crossing in our direction or against it (`passes`), not
     with trams crossing our way.
+- Published at `https://spiele.fam-bleher.de/tram/` by `tools/deploy_web.sh` (tests, build, rsync over ssh): **only when
+  the user says so**. It touches only that folder. The game is not on the landing page yet, on the user's wish; do not
+  add it unasked. `tools/htaccess` sets caching and compresses JSON there.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -99,6 +102,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Choice of day (Monday to Sunday, Feiertag) and departure; the default is the next tram in Munich time.
 - 2026-12-25: Light follows the time of day and season: dusk, night, lit windows, street lamps, headlight.
 - 2026-12-25: Other trams run to the timetable.
+- 2026-12-26: First published, without a link from the landing page.
 
 Known limits: other trams appear and vanish at the ends of their lines (no turning loops in the data); about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
