@@ -46,6 +46,11 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 
 Links can start a ride directly: `#line=0&t=120&view=seat` (views: `cab`, `seat`, `outside`).
 
+## Licence
+
+The code is under the MIT License, see `LICENSE`. This does not cover the sign font `web/src/signfont.json` (SIL OFL 1.1)
+or the city data, which keep the licences below.
+
 ## Data sources and licences
 
 Checked on 2026-12-25 at the publishers:

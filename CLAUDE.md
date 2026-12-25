@@ -38,6 +38,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
+- The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
 - Licences, checked 2026-12-25: LoD2, DGM1 and the MVG feed are CC BY 4.0, OpenStreetMap is ODbL (share-alike). The
   footer wording "(Daten verändert)" and the links are required; keep them, and `web/public/lizenzen.html`, up to date
   when adding a data source or library. Details in `README.md`.
@@ -47,7 +48,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Prototype: line 19, Karlsplatz to Max-Weber-Platz, with streaming, three views and 3D stop signs.
 - 2026-12-25: UI in German, choice of boarding stop, full line 19 (Pasing to St.-Veit-Straße, both directions,
   431 chunks, 17.5 MB). Added the test that nothing blocks the tram.
-- 2026-12-25: Licences checked, credits completed, licence page added.
+- 2026-12-25: Licences checked, credits completed, licence page added. Code put under the MIT License.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; only line 19 has been built.
