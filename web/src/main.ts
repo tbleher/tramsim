@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import type { Index } from './format.ts'
+import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
-import { Tram } from './tram.ts'
+import { Tram, TRAM_LENGTH } from './tram.ts'
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -219,6 +220,17 @@ $('pause').onclick = () => setPaused(!paused)
 $('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
 $('skip').onclick = skip
 $('leave').onclick = leave
+
+// Street View at the front of the tram, looking the same way as the passenger. Google is only contacted on a click.
+const streetView = $<HTMLAnchorElement>('streetview'), gaze = new THREE.Vector3()
+function aimStreetView() {
+  if (!ride) return
+  const s = ride.at(t).s + TRAM_LENGTH / 2, p = ride.point(s), q = ride.point(s - 5)
+  if (view === 'outside') gaze.set(p.x - q.x, 0, q.y - p.y); else camera.getWorldDirection(gaze)
+  streetView.href = streetViewUrl(index.origin[0] + p.x, index.origin[1] + p.y, gaze.x, -gaze.z)
+}
+for (const n of ['pointerenter', 'pointerdown', 'focus'] as const) streetView.addEventListener(n, aimStreetView)
+streetView.addEventListener('click', () => { aimStreetView(); setPaused(true) })
 addEventListener('keydown', e => {
   if (!ride || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.key === '1') setView('cab')

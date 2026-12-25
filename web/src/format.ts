@@ -1,7 +1,9 @@
 // Reads the chunk files written by tools/build_data.py.
 
 export interface Index {
-  version: string; chunk: number; grid: number; q: number; kinds: string[]
+  version: string
+  origin: [east: number, north: number]     // UTM 32 position of the local zero point
+  chunk: number; grid: number; q: number; kinds: string[]
   lines: { line: string; color: string; headsign: string; file: string; from: string; to: string; minutes: number; stops: string[] }[]
   chunks: [number, number, number][]
 }

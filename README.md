@@ -43,6 +43,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/ride.ts` | Position and speed at any time, from the timetable |
 | `web/src/world.ts`, `worker.ts`, `format.ts` | Streaming and decoding |
 | `web/src/ptype.ts`, `tram.ts` | Model of the P 3.16 tram with trailer, and its movement along the track |
+| `web/src/geo.ts` | Real-world position, for the Street View link |
 | `web/src/signs.ts`, `letters.ts`, `main.ts` | Stop signs, 3D letters, page |
 
 Links can start a ride directly: `#line=0&t=120&view=seat` (views: `cab`, `seat`, `outside`).

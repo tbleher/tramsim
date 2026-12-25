@@ -53,6 +53,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   431 chunks, 17.5 MB). Added the test that nothing blocks the tram.
 - 2026-12-25: Licences checked, credits completed, licence page added. Code put under the MIT License.
 - 2026-12-25: Tram remodelled as the Munich P type with trailer, cab and interior.
+- 2026-12-25: Street View button: a plain link with position and viewing direction, no API key, pauses the ride.
 
 Known limits: about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
 some side tracks have kinks; only tested in Chrome; only line 19 has been built.

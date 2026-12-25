@@ -971,7 +971,7 @@ def main():
         (new / name).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
         lines.append(info)
     version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]
-    (new / "index.json").write_text(json.dumps({"version": version, "chunk": CHUNK, "grid": GRID, "q": Q, "kinds": KINDS,
+    (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "grid": GRID, "q": Q, "kinds": KINDS,
                                                 "lines": lines, "chunks": listing}, ensure_ascii=False, separators=(",", ":")))
     shutil.rmtree(OUT, ignore_errors=True)
     new.rename(OUT)

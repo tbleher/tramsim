@@ -31,14 +31,15 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #controls { position: fixed; bottom: 2.4rem; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem;
   align-items: center; width: max-content; max-width: calc(100% - 2rem); padding: .5rem .6rem; background: var(--board); color: #fff; border-radius: 4px; }
 #controls output { min-width: 4.6rem; text-align: center; }
-#controls button { min-height: 2.25rem; padding: 0 .8rem; font: inherit; color: #fff; background: #23405a; border: 0; border-radius: 3px; cursor: pointer; }
-#controls button:hover { background: #315675; }
+#controls button, #controls a { min-height: 2.25rem; padding: 0 .8rem; font: inherit; color: #fff; background: #23405a; border: 0; border-radius: 3px; cursor: pointer; }
+#controls button:hover, #controls a:hover { background: #315675; }
 #controls button[aria-pressed="true"] { background: var(--amber); color: var(--ink); }
+#controls a { display: inline-flex; align-items: center; text-decoration: none; }
 .group { display: flex; gap: 2px; }
 #rate { min-width: 3.2rem; }
 #hint { position: fixed; right: 1rem; top: 1rem; margin: 0; padding: .3rem .6rem; background: #0f2233cc; color: #fff; border-radius: 3px; font-size: .9rem; transition: opacity .6s; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 #credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }
 #credits a { color: inherit; }
-@media (max-width: 40rem) { #upcoming, #hint { display: none; } #controls { bottom: 5.2rem; } #controls button { padding: 0 .55rem; } }
+@media (max-width: 40rem) { #upcoming, #hint { display: none; } #controls { bottom: 5.2rem; } #controls button, #controls a { padding: 0 .55rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }

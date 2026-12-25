@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
+import { streetViewUrl, toLatLon } from '../src/geo.ts'
 import { Ride, type LineData } from '../src/ride.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
@@ -46,6 +47,17 @@ test('slows down in the bend', () => {
   let v = 99
   for (let t = 0; t < r.duration; t += .1) { const q = r.at(t); if (q.s > 310 && q.s < 330) v = Math.min(v, q.v) }
   assert.ok(v > 3.5 && v < 6, `${v} m/s`)
+})
+
+test('map positions convert to latitude and longitude', () => {
+  // reference values from PROJ
+  for (const [e, n, lat, lon, north] of [[690000, 5334000, 48.1308697, 11.5536267, 1.9022], [693000, 5335500, 48.1434487, 11.5945842, 1.9331], [682500, 5334900, 48.1411543, 11.453309, 1.8277]]) {
+    const p = toLatLon(e, n)
+    assert.ok(Math.abs(p.lat - lat) < 2e-7 && Math.abs(p.lon - lon) < 2e-7 && Math.abs(p.north - north) < .001, JSON.stringify(p))
+  }
+  const q = new URL(streetViewUrl(690000, 5334000, -1, 0)).searchParams
+  assert.equal(q.get('viewpoint'), '48.130870,11.553627')
+  assert.equal(q.get('heading'), '-88')               // west on the grid
 })
 
 const dir = new URL('../public/data/', import.meta.url)
