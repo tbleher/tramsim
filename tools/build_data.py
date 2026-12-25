@@ -25,6 +25,7 @@ from xml.etree.ElementTree import iterparse
 import mapbox_earcut as earcut
 import numpy as np
 import shapely
+import shapely.ops
 import tifffile
 from pyproj import Transformer
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
@@ -39,6 +40,7 @@ GTFS_URL = "https://www.mvg.de/static/gtfs/google_transit.zip"
 OVERPASS = "https://overpass-api.de/api/interpreter"
 UA = {"User-Agent": "tram-data-builder/1.0"}
 
+CITY = "47.95,11.35,48.30,11.80"       # south, west, north, east
 CHUNK = 250          # chunk edge length in m
 GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
@@ -259,7 +261,36 @@ def gauss(a, sigma, axis=0):
     return sum(w * np.take(p, range(i, i + a.shape[axis]), axis=axis) for i, w in enumerate(k))
 
 
-def make_path(trip, relations, start, end):
+def repair(shape, others):
+    """Where the timetable shape leaves the rails, take the track of another line that shares both ends of that part.
+
+    Only needed for lines without a route relation in OSM."""
+    ways = overpass(f'[out:json][timeout:60];way({CITY})["railway"="tram"];out geom;', "rails")
+    rails = unary_union([LineString([TO_UTM.transform(p["lon"], p["lat"]) for p in w["geometry"]]) for w in ways])
+    shapely.prepare(rails)
+    at = np.arange(0, shape.length, 5)
+    probe = shapely.line_interpolate_point(shape, at)
+    off = np.flatnonzero(shapely.distance(rails, probe) > 1)
+    lines = [l for r in others if (l := stitch(r)) is not None]
+    pts, s = [], 0
+    for run in np.split(off, np.flatnonzero(np.diff(off) > 10) + 1) if len(off) else []:
+        i, j = max(0, run[0] - 2), min(len(at) - 1, run[-1] + 2)
+        best = None
+        for l in lines:
+            a, b = l.project(probe[i]), l.project(probe[j])
+            if max(l.distance(probe[i]), l.distance(probe[j])) < 1 and .8 < (b - a) / (at[j] - at[i]) < 1.2:
+                part = shapely.ops.substring(l, a, b)
+                far = float(shapely.distance(part, probe[i:j + 1]).max())
+                if far < 40 and (best is None or far < best[0]):
+                    best = far, part
+        log(f"  timetable shape is off the rails from {at[i]} to {at[j]} m: {'corrected' if best else 'NOT corrected'}")
+        if best:
+            pts += [*shapely.ops.substring(shape, s, at[i]).coords, *best[1].coords]
+            s = at[j]
+    return LineString(pts + list(shapely.ops.substring(shape, s, shape.length).coords))
+
+
+def make_path(trip, relations, start, end, others):
     """Cut the OSM track that best follows the official shape to the stop range."""
     stops = trip["stops"]
     find = lambda n: next((i for i, s in enumerate(stops) if s["name"].startswith(n)), None)
@@ -280,8 +311,8 @@ def make_path(trip, relations, start, end):
         best = min(best, (dev, line), key=lambda t: t[0])
     dev, line = best
     if dev > 3:
-        log(f"  no OSM route follows the timetable shape (best {dev:.1f} m), using the shape itself")
-        line = shape
+        log(f"  no OSM route follows the timetable shape{f' (best {dev:.1f} m)' if line else ''}, using the shape itself")
+        line = repair(shape, others)
     else:
         log(f"  OSM track follows the MVG shape, mean deviation {dev:.2f} m")
     line = curve(line.coords)
@@ -824,24 +855,23 @@ def ground_layers(shapes, tree, cx, cy, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: 16, 17, 18, 19)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: 12, 16 to 21, 29)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or ["16", "17", "18", "19"])]
+    routes = [r.split(":") for r in (args.route or ["12", "16", "17", "18", "19", "20", "21", "29"])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
 
     log("timetable")
     gtfs = load_gtfs({r[0] for r in routes})
-    refs = "|".join(sorted({r[0] for r in routes}))
-    relations = overpass(f'[out:json][timeout:60];relation(47.95,11.35,48.30,11.80)["route"="tram"]["ref"~"^({refs})$"];out geom;', "routes")
+    relations = overpass(f'[out:json][timeout:60];relation({CITY})["route"="tram"];out geom;', "routes")
     paths = []
     for r in routes:
         for (line, d), trip in sorted(gtfs.items()):
             if line == r[0]:
                 log(f"line {line} direction {d} to {trip['headsign']}")
-                own = [x for x in relations if x["tags"]["ref"] == line]
-                paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)))))
+                own = [x for x in relations if x["tags"].get("ref") == line]
+                paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)), relations)))
 
     corridor = unary_union([LineString(p["xy"]).buffer(args.radius) for *_, p in paths])
     x0, y0, x1, y1 = corridor.bounds

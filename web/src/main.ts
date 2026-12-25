@@ -101,7 +101,7 @@ function leave() {
   ride = null
   $('hud').hidden = true
   $('start').hidden = false
-  $('lines').querySelector<HTMLButtonElement>('button')?.focus()
+  $('rides').querySelector<HTMLButtonElement>('button')?.focus()
 }
 function skip() {
   if (!ride) return
@@ -241,6 +241,29 @@ addEventListener('keydown', e => {
 })
 
 // ---------------------------------------------------------------- start
+/** Start page: show the rides of one line, one per direction. */
+function chooseLine(name: string) {
+  for (const b of $('lines').children) b.setAttribute('aria-pressed', String(b.textContent === name))
+  $('rides').replaceChildren(...index.lines.flatMap((l, i) => l.line === name ? [rideCard(l, i)] : []))
+}
+function rideCard(l: Index['lines'][number], i: number) {
+  const b = document.createElement('button'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
+  b.className = 'ride'
+  text.textContent = `Richtung ${l.headsign}`
+  s.textContent = `ab ${l.from}`
+  text.append(s)
+  m.textContent = `${l.minutes} Min.`
+  b.append(text, m)
+  // where to get on; the last stop is not offered
+  const card = document.createElement('div'), label = document.createElement('label'), pick = document.createElement('select')
+  card.className = 'card'
+  pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))
+  label.append('Einstieg', pick)
+  card.append(b, label)
+  b.onclick = () => board(i, 0, Number(pick.value))
+  return card
+}
+
 async function init() {
   resize()
   setView((['cab', 'seat', 'outside'] as const).find(v => v === params.get('view')) ?? 'cab')
@@ -253,25 +276,17 @@ async function init() {
   }
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
-  $('lines').replaceChildren(...index.lines.map((l, i) => {
-    const b = document.createElement('button'), n = document.createElement('span'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
-    b.className = 'line'; n.className = 'badge'
-    n.style.background = l.color
-    n.textContent = l.line
-    text.textContent = `${l.from} – ${l.to}`
-    s.textContent = `Richtung ${l.headsign}`
-    text.append(s)
-    m.textContent = `${l.minutes} Min.`
-    b.append(n, text, m)
-    // where to get on; the last stop is not offered
-    const card = document.createElement('div'), label = document.createElement('label'), pick = document.createElement('select')
-    card.className = 'card'
-    pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))
-    label.append('Einstieg', pick)
-    card.append(b, label)
-    b.onclick = () => board(i, 0, Number(pick.value))
-    return card
+  const names = [...new Set(index.lines.map(l => l.line))]
+  $('lines').replaceChildren(...names.map(name => {
+    const b = document.createElement('button')
+    b.className = 'badge'
+    b.style.background = index.lines.find(l => l.line === name)!.color
+    b.textContent = name
+    b.setAttribute('aria-label', `Linie ${name}`)
+    b.onclick = () => chooseLine(name)
+    return b
   }))
+  chooseLine(names[0])
   const direct = Number(params.get('line') ?? NaN)
   if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
 }
