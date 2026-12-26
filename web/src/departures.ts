@@ -1,7 +1,7 @@
 // What the departure displays at the stops show, and where they stand. Pure maths, planned together with the other trams.
 import { Track, type Ride } from './ride.ts'
 import { lengthOf, Rail, type LineFiles, type Traffic } from './traffic.ts'
-import { departure, tripsAround } from './timetable.ts'
+import { departure, destination, lastStop, serves, tripsAround } from './timetable.ts'
 
 const SAME = 30                     // m; stops of the same name and direction this close share their departures
 const SPOT = 8                      // m; but trams that stop further apart than this get displays of their own
@@ -14,7 +14,7 @@ export interface Platform {
   x: number; y: number
   ahead?: Place                     // before the front of a standing tram, across the track
   beside: [place: Place, side: 1 | -1][]     // facing the track; 1: stands on the right of it
-  next: [time: number, line: number][]      // s after midnight, index of the line; in order
+  next: [time: number, line: number, to: string][]      // s after midnight, index of the line, destination; in order
 }
 
 export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day: number, traffic: Pick<Traffic, 'shifts' | 'punctual'>): Platform[] {
@@ -32,18 +32,19 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
     else groups.push({ name: stop.name, line, s: stop.s, x: p.x, y: p.y, a, calls: [[line, i]] })
   }))
 
-  const lists = files.map(f => tripsAround(f.table, day)), shift = new Map(traffic.shifts.map(([l, start, by]) => [`${l} ${start}`, by]))
+  const lists = files.map(f => tripsAround(f.table, day)), shift = new Map(traffic.shifts.map(([l, start, profile, by]) => [`${l} ${start} ${profile}`, by]))
   const posts = (ride.data.lights ?? []).flatMap(l => [l.at, ...l.cars.map(c => [c[0], c[1], c[2]])])
   const out: Platform[] = []
   for (const g of groups) {
     const next: Platform['next'] = []
     const calls = groups.filter(o => o.name === g.name && Math.hypot(o.x - g.x, o.y - g.y) < SAME && Math.cos(o.a - g.a) > .7).flatMap(o => o.calls)
     for (const [line, stop] of calls) {
-      if (stop === files[line].data.stops.length - 1) continue                  // trams end here
+      const sign = { headsign: files[line].data.headsign, stops: files[line].data.stops.map(s => s.name) }
       for (const t of lists[line]) {
-        const late = traffic.punctual[`${line} ${files[line].table.profiles.indexOf(t.times)}`]?.[stop] ?? 0
-        const time = departure(t, stop) + late + (shift.get(`${line} ${t.start}`) ?? 0)
-        if (time > ride.start && time < ride.start + ride.duration + AFTER) next.push([time, line])
+        if (!serves(t, stop) || stop === lastStop(t) && !t.beyond) continue     // passes elsewhere, or ends here
+        const profile = files[line].table.profiles.indexOf(t.times), late = traffic.punctual[`${line} ${profile}`]?.[stop - t.first] ?? 0
+        const time = departure(t, stop) + late + (shift.get(`${line} ${t.start} ${profile}`) ?? 0)
+        if (time > ride.start && time < ride.start + ride.duration + AFTER) next.push([time, line, destination(sign, t)])
       }
     }
     if (!next.length) continue
@@ -72,13 +73,13 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
 }
 
 /** The next departures at a moment, in whole minutes. */
-export function nextAt(p: Platform, clock: number, rows: number): { minutes: number; line: number }[] {
-  const out: { minutes: number; line: number }[] = []
-  for (const [time, line] of p.next) {
+export function nextAt(p: Platform, clock: number, rows: number): { minutes: number; line: number; to: string }[] {
+  const out: { minutes: number; line: number; to: string }[] = []
+  for (const [time, line, to] of p.next) {
     if (time < clock) continue
     const minutes = Math.floor((time - clock) / 60)
     if (out.length === rows || minutes > 99) break
-    out.push({ minutes, line })
+    out.push({ minutes, line, to })
   }
   return out
 }

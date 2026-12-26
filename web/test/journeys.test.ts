@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Index } from '../src/format.ts'
-import { arrival, Network, stopNamed, walkTime, type Journey } from '../src/journeys.ts'
+import { Network, stopNamed, walkTime, type Journey } from '../src/journeys.ts'
 import { Ride, Track } from '../src/ride.ts'
-import { departure, trips, withTrip, type Timetable } from '../src/timetable.ts'
+import { arrival, departure, serves, trips, withTrip, type Timetable } from '../src/timetable.ts'
 import { planTraffic, Rail, touching, whereabouts, type LineFiles } from '../src/traffic.ts'
 
 type Line = Index['lines'][number]
@@ -23,6 +23,13 @@ test('finds the change, with time for the walk', () => {
   assert.equal(j.arrive, 36480)
   assert.deepEqual(net.find('D', 'A', 0, 35900), [])
   assert.deepEqual(net.find('A', 'D', 0, 90000), [])
+})
+test('a shorter trip does not hide the one that goes further', () => {
+  const t: Timetable = { profiles: [[0, 0, 120, 120, 240, 240], [0, 0, 120, 120], [0, 0, 120, 120]], first: [0, 0, 1], beyond: [0, 0, 0], lists: [[[36000, 1], [36300, 0], [36360, 2]]], days: Array(8).fill(0) }
+  const net = new Network([line('1', [['A', 0, 0], ['B', 1000, 0], ['C', 2000, 0]])], [t])
+  assert.deepEqual(net.find('A', 'C', 0, 35900).map(j => [j.leave, j.arrive]), [[36300, 36540]])
+  assert.deepEqual(net.find('A', 'B', 0, 35900).map(j => j.leave), [36000, 36300])
+  assert.deepEqual(net.find('B', 'C', 0, 35900).map(j => j.legs[0].trip.first), [1, 0])     // the short one passes B first
 })
 test('understands what is typed for a stop', () => {
   const names = ['Am Münchner Tor', 'Fürstenrieder Straße', 'Max-Weber-Platz', 'Münchner Freiheit', 'Pasing', 'Rathaus Pasing']
@@ -74,6 +81,7 @@ function plainly(lines: Line[], tables: Timetable[], from: string, to: string, d
         let on = false
         l.stops.forEach((_, stop) => {
           const k = base[line] + stop
+          if (!serves(t, stop)) return
           if (on) reached[k] = Math.min(reached[k], arrival(t, stop))
           if (departure(t, stop) >= ready[k] + (round ? 60 : 0)) on = true
         })
@@ -94,7 +102,7 @@ test('the passenger is on the platform before the next vehicle leaves', { skip }
   let changes = 0
   for (const [from, to, day, hour] of ASKED) for (const j of net.find(from, to, day, hour * HOUR)) for (let i = 1; i < j.legs.length; i++) {
     const [a, b] = [ride(j.legs[i - 1]), ride(j.legs[i])]
-    const there = a.start + a.arrivals[j.legs[i - 1].to] + 6 + walkTime(j.legs[i].walk), leaves = b.start + b.departures[j.legs[i].from]
+    const there = a.start + a.arrivals[j.legs[i - 1].to - j.legs[i - 1].trip.first] + 6 + walkTime(j.legs[i].walk), leaves = b.start + b.departures[j.legs[i].from - j.legs[i].trip.first]
     assert.ok(there < leaves, `${from} to ${to}, change ${i}: ${Math.round(there - leaves)} s late`)
     changes++
   }
@@ -104,7 +112,7 @@ test('the passenger is on the platform before the next vehicle leaves', { skip }
 test('traffic is also planned around a waiting passenger', { skip }, () => {
   const { lines, tables } = real(), files = lines.map((l, i) => ({ data: read<LineFiles['data']>(l.file), table: tables[i] }))
   const mine = lines.findIndex(l => l.line === '27'), stop = lines[mine].stops.indexOf('Karlsplatz (Stachus)'), [x, y] = lines[mine].at[stop]
-  const trip = trips(tables[mine], 0).find(t => departure(t, stop) > 12 * HOUR)!, ride = new Ride(withTrip(files[mine].data, trip)), until = ride.arrivals[stop] + 3
+  const trip = trips(tables[mine], 0).find(t => departure(t, stop) > 12 * HOUR)!, ride = new Ride(withTrip(files[mine].data, trip)), until = ride.arrivals[stop - trip.first] + 3
   const rails = files.map(f => new Rail(new Track(f.data.path), f.data.bus))
   const seen = (stand?: { x: number; y: number; until: number }) => {
     const { trams, runs } = planTraffic(files, mine, ride, 0, stand)

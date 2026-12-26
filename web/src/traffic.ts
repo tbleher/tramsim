@@ -3,7 +3,7 @@
 // All trams follow the timetable, which is only good to half a minute, so some would touch where lines share or
 // cross tracks. Such a tram runs a little earlier or later all day; the passenger's own tram never changes.
 import { Ride, Track, type LineData } from './ride.ts'
-import { tripsAround, withTrip, type Timetable } from './timetable.ts'
+import { lastStop, tripOf, tripsAround, withTrip, type Timetable } from './timetable.ts'
 
 export const TRAM_LENGTH = 33.4, BUS_LENGTH = 18.1
 export const lengthOf = (data: { bus?: boolean }) => data.bus ? BUS_LENGTH : TRAM_LENGTH
@@ -18,14 +18,14 @@ export const STEP = .5              // s between samples of a run
 
 export interface LineFiles { data: LineData; table: Timetable }
 /** One way of driving a line: distance along the track every STEP seconds. */
-export interface Run { line: number; s: Float32Array }
+export interface Run { line: number; headsign: string; s: Float32Array }
 /** start: clock time of the run's first sample; since: from when it already waits at the first stop. */
 export interface OtherTram { run: number; start: number; since?: number }
 export interface Traffic {
   runs: Run[]; trams: OtherTram[]
   passes: [from: number, to: number][][]                            // per traffic light of the ride, in ride time
   dropped: number; shifted: number
-  shifts: [line: number, start: number, by: number][]               // trams that do not run at their planned time
+  shifts: [line: number, start: number, profile: number, by: number][]               // trams that do not run at their planned time
   punctual: Record<string, number[]>                                // "line profile": how late a run leaves each stop, s
 }
 
@@ -82,14 +82,16 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
     const key = `${line} ${profile}`
     let k = known.get(key)
     if (k === undefined) {
-      const { data, table } = files[line], r = new Ride(withTrip(data, { start: 0, times: table.profiles[profile] }))
+      const { data, table } = files[line], r = new Ride(withTrip(data, tripOf(table, profile, 0)))
       known.set(key, k = runs.length)
       punctual[key] = r.departures.map((d, i) => Math.max(0, d + r.start - r.data.stops[i].dep))
-      runs.push({ line, s: Float32Array.from({ length: Math.floor(r.duration / STEP) + 1 }, (_, i) => r.at(i * STEP).s) })
+      runs.push({ line, headsign: r.data.headsign, s: Float32Array.from({ length: Math.floor(r.duration / STEP) + 1 }, (_, i) => r.at(i * STEP).s) })
     }
     return k
   }
 
+  const isOurs = (line: number, departure: number, profile: number) => line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60
+    && files[line].data.stops[files[line].table.first?.[profile] ?? 0].s === ride.data.stops[0].s
   /** The ticks at which a tram can be seen, with its place. */
   const sightings = (run: Run, start: number) => {
     const list: [tick: number, s: number, distance: number][] = [], rail = rails[run.line], me = rails[mine]
@@ -105,14 +107,14 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
     return list
   }
 
-  const wanted: { departure: number; run: number; start: number; nearest: number }[] = []
+  const wanted: { departure: number; profile: number; run: number; start: number; nearest: number }[] = []
   files.forEach(({ table }, line) => {
     for (const [departure, profile] of lists[line]) {
       const start = departure - (ride.data.stops[0].dep - ride.start)              // trams wait before they leave
       if (start > ride.start + ride.duration + 200 || start + table.profiles[profile].at(-1)! + 400 < ride.start) continue
-      if (line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue        // that is us
+      if (isOurs(line, departure, profile)) continue
       const run = runOf(line, profile), seen = sightings(runs[run], start)
-      if (seen.length) wanted.push({ departure, run, start, nearest: Math.min(...seen.map(x => x[2])) })
+      if (seen.length) wanted.push({ departure, profile, run, start, nearest: Math.min(...seen.map(x => x[2])) })
     }
   })
   // those we come closest to choose first
@@ -122,24 +124,30 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   let dropped = 0, shifted = 0
   for (const w of wanted) {
     const run = runs[w.run], rail = rails[run.line]
-    const fits = (seen: [number, number, number][], strict: boolean) => seen.every(([k, s, d]) => !touching(rail, s, rails[mine], own[k])
+    // near ours also between the ticks: a short touch must not slip through
+    const between = (k: number, shift: number) => {
+      const s = whereabouts(run, w.start + shift, ride.start + (k + .5) * TICK)
+      return !Number.isNaN(s) && touching(rail, s, rails[mine], ride.at((k + .5) * TICK).s)
+    }
+    const fits = (seen: [number, number, number][], strict: boolean, shift: number) => seen.every(([k, s, d]) => !touching(rail, s, rails[mine], own[k])
+      && !(d < 80 && between(k, shift))
       && (!strict && d > NEAR || taken[k].every(o => !touching(rail, s, rails[o.line], o.s))))
     let done = false
     for (const strict of [true, false]) {
       for (const shift of SHIFTS) {
         const seen = sightings(run, w.start + shift)
-        if (!fits(seen, strict)) continue
+        if (!fits(seen, strict, shift)) continue
         const tram: OtherTram = { run: w.run, start: w.start + shift }
         trams.push(tram)
-        placed.set(`${run.line} ${w.departure}`, tram)
+        placed.set(`${w.run} ${w.departure}`, tram)
         for (const [k, s] of seen) taken[k].push({ line: run.line, s })
-        if (shift) { shifted++; shifts.push([run.line, w.departure, shift]) }
+        if (shift) { shifted++; shifts.push([run.line, w.departure, w.profile, shift]) }
         done = true
         break
       }
       if (done) break
     }
-    if (!done) { dropped++; left.add(`${run.line} ${w.departure}`) }
+    if (!done) { dropped++; left.add(`${w.run} ${w.departure}`) }
   }
 
   // Between arriving and leaving again trams wait at the first stop. The timetable does not say which tram takes which
@@ -154,15 +162,17 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
     if (!seen && !own.some(q => { const j = me.index(q); return Math.hypot(rails[line].x[i] - me.x[j], rails[line].y[i] - me.y[j]) < SIGHT })) return
     const near = (t: number) => t > ride.start - 2 * LAYOVER && t < ride.start + ride.duration + 2 * LAYOVER
     const arrivals = lists[from].flatMap(([departure, profile]) => {
-      if (!near(departure + files[from].table.profiles[profile].at(-1)!)) return []
-      const tram = placed.get(`${from} ${departure}`)
+      const trip = tripOf(files[from].table, profile, departure)
+      if (!near(departure + trip.times.at(-1)!) || trip.beyond || lastStop(trip) < files[from].data.stops.length - 1) return []
+      const tram = placed.get(`${runOf(from, profile)} ${departure}`)
       return [end(runOf(from, profile), tram ? tram.start : departure - wait)]
     }).sort((a, b) => a - b)
     let before = -Infinity
     for (const [departure, profile] of lists[line]) {
-      const key = `${line} ${departure}`, tram = placed.get(key), start = tram?.start ?? departure - wait, last = before
+      if (files[line].table.first?.[profile]) continue           // begins further on
+      const key = near(departure - wait) ? `${runOf(line, profile)} ${departure}` : '', tram = placed.get(key), start = tram?.start ?? departure - wait, last = before
       before = start
-      if (!near(start) || left.has(key) || line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue
+      if (!near(start) || left.has(key) || isOurs(line, departure, profile)) continue
       const came = arrivals.filter(a => a <= start && a > last && start - a < LAYOVER).at(-1)
       if (came === undefined) continue
       let since = start

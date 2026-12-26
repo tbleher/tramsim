@@ -49,7 +49,7 @@ class Display {
   }
 
   update(clock: number) {
-    const rows = nextAt(this.platform, clock, ROWS), key = rows.map(r => `${r.line} ${r.minutes}`).join()
+    const rows = nextAt(this.platform, clock, ROWS), key = rows.map(r => `${r.line} ${r.minutes} ${r.to}`).join()
     if (key === this.shown) return
     this.shown = key
     const c = this.canvas.getContext('2d')!, [w, h] = PX, head = 62, row = (h - head) / ROWS
@@ -67,7 +67,7 @@ class Display {
       const l = this.index.lines[r.line], middle = y + (row - 12) / 2
       c.fillStyle = '#ffd34a'
       drawText(c, l.line, 28, middle, 72, 105, 'left')
-      drawText(c, shorten(l.headsign), 150, middle, 56, w - 150 - 135, 'left')
+      drawText(c, shorten(r.to), 150, middle, 56, w - 150 - 135, 'left')
       drawText(c, String(r.minutes), w - 30, middle, 72, 100, 'right')
     }
     this.texture.needsUpdate = true

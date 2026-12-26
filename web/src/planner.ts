@@ -1,7 +1,7 @@
 // The part of the start page that looks for connections between two stops.
 import type { Index } from './format.ts'
-import { arrival, Network, stopNamed, walkTime, type Journey } from './journeys.ts'
-import { departure, nightOf, type Timetable } from './timetable.ts'
+import { Network, stopNamed, walkTime, type Journey } from './journeys.ts'
+import { arrival, departure, destination, nightOf, type Timetable } from './timetable.ts'
 
 interface Tools {
   index: Index
@@ -95,7 +95,7 @@ export class Planner {
       paint(badge, l.color)
       lines.append(badge)
       if (l.stops[leg.from] !== place) step(at, `${metres(leg.walk)} zu Fuß zu ${l.stops[leg.from]}`)
-      step(departure(leg.trip, leg.from), `${l.stops[leg.from]}: ${l.bus ? 'Bus' : 'Tram'} ${l.line} Richtung ${l.headsign}`)
+      step(departure(leg.trip, leg.from), `${l.stops[leg.from]}: ${l.bus ? 'Bus' : 'Tram'} ${l.line} Richtung ${destination(l, leg.trip)}`)
       place = l.stops[leg.to]
       at = arrival(leg.trip, leg.to)
     }

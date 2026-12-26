@@ -65,7 +65,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Departures: `times_*.json` per ride holds all trips for Monday to Sunday and "Feiertag" (`timetable()`; read by
   `web/src/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
   regular week with most trips along the built route, because building sites change the timetable. Only trips over
-  exactly the built route are offered; short runs and diversions are left out. If at least 20 trips a day between the same ends leave
+  the built route are offered, whole or in part (`on_route()`): a profile in `times_*.json` has the stop where it begins (`first`)
+  and its length says where it ends; diversions are left out. Trips that leave the route near its end and go on (55 to Putzbrunn,
+  16 to St. Emmeram) have their real destination in `beyond` and vanish where they leave it. Everywhere except in `Ride` and `main.ts`
+  after boarding, stops are counted along the whole route; `withTrip()` cuts the stops down to those of the trip. If at least 20 trips a day between the same ends leave
   out some stops, they are a ride of their own, a variant (`line_50_0b.json`): line 50 skips Feringastraße Ost and its detour on
   Sundays and holidays. Variants come last in `index.json`; the start page shows one card per direction for all of them (`rideCard()`). Times after midnight belong to the day
   before and count beyond 24 h. MVG files trips of the small hours under the new day (all of N17 to N27, some of line 29);
@@ -180,6 +183,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   103.2 MB; not published yet).
 - 2026-12-26: Connections from stop to stop with changes (not published yet).
 - 2026-12-26: Line 50 also runs on Sundays and holidays, on its shorter route (64 rides in all).
+- 2026-12-26: Trips over a part of the route, about 900 more on a weekday.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

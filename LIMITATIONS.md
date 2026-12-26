@@ -8,9 +8,10 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
   reach (the timetable follows a building site there), so trams still appear and vanish at these stops.
 - **Which tram takes which trip is guessed** at the ends of the lines: the one that arrived last leaves next. A tram that
   finds the place taken, or would wait more than 25 minutes, vanishes after arriving.
-- **Only trips along the full, usual route.** Short runs and diversions are left out, both from the departures on offer
-  and from the other trams. This matters most on line 25, where many trips turn back at Großhesseloher Brücke.
-  The departure displays do not list them either.
+- **Diversions are left out**, both from the departures on offer and from the other trams and the displays.
+- **Trams and buses on a part of the route appear and vanish on the line** at their first and last stop, for example trams of
+  line 25 at Großhesseloher Brücke. In reality they turn round there, and some use another platform of the stop.
+- **Some trips really go further**: line 55 to Putzbrunn, line 16 to St. Emmeram. In the game they end where they leave the built route.
 - **No live data**: delays and cancellations are not shown. Findings and open questions are in `LIVE_MODE.md`.
 - **Nights around public holidays**: the night after a holiday has its real timetable, but the night before one is that of the
   weekday, without the extra night trams. Around a holiday, other trams follow an ordinary weekday.
@@ -28,19 +29,17 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
-- **Only the buses of lines 50 to 64 and 100** are on the road, and only on trips along the full route.
+- **Only the buses of lines 50 to 64 and 100** are on the road.
 - **Buses appear at the first stop and vanish at the last.**
 - **The U-turn at Odeonsplatz is tighter than a real bus can drive**, and its rear runs over the traffic island.
 - **Each ride loads the timetables of all lines** for the other vehicles, about 2.6 MB (0.9 MB without buses).
 - **A bus always has green**, also where a tram crosses at the same moment.
-- **The ride ends at the last stop**, without turning round. Only trips along the full route are offered; on line 100 about
-  half of the trips on weekdays are shorter.
+- **The ride ends at the last stop**, without turning round.
 - **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.
 
 ## Connections
 
-- **Only trams and buses of the game**: no U-Bahn, no S-Bahn, and only trips along the full route. Real connections are often
-  faster, and in the evening some lines have long gaps (line 55 on weekdays from 20:14 to 0:15).
+- **Only trams and buses of the game**: no U-Bahn, no S-Bahn. Real connections are often faster.
 - **Only stops**, no addresses or places, and at most three changes.
 - **Walks are not shown**: the passenger jumps to the next platform, and the clock moves on by the estimated time. The walk is
   estimated from the distance as the crow flies, so a river or a railway in between is not noticed.

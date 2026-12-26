@@ -8,6 +8,7 @@ export interface LineData {
   bus?: boolean             // drives on the road; without it: a tram
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
+  beyond?: boolean          // the vehicle goes on from the last stop, outside the built route
   turn?: number             // end of the turning loop: the first stop of the opposite direction, m along the path
   lights?: TrafficLight[]
 }

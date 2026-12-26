@@ -7,7 +7,7 @@ import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track } from './ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
-import { SIGHT, whereabouts, type Stand, type Traffic } from './traffic.ts'
+import { SIGHT, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
@@ -23,7 +23,7 @@ export class OtherTrams {
   private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
   private tracks: Track[] = []
   private order = 0
-  private pool: { tram: Vehicle; bus: boolean; line: number; used: number }[] = []      // used: index of the tram shown, or -1
+  private pool: { tram: Vehicle; bus: boolean; sign: string; used: number }[] = []      // used: index of the tram shown, or -1
   private far: THREE.InstancedMesh
   private panes: THREE.InstancedMesh
   private paneMaterial = new THREE.MeshBasicMaterial()
@@ -77,7 +77,7 @@ export class OtherTrams {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
       const d = p ? Math.hypot(p.x - here.x, p.y - here.y) : Infinity
-      if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run.line)).tram.place(track, at)
+      if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run)).tram.place(track, at)
       else {
         if (shown) { shown.used = -1; shown.tram.root.visible = false }
         if (d > SIGHT) return
@@ -110,16 +110,16 @@ export class OtherTrams {
   }
 
   /** A detailed tram that is free, best one with the right signs already. */
-  private fetch(i: number, line: number) {
-    const bus = !!this.index.lines[line].bus, free = this.pool.filter(p => p.used < 0 && p.bus === bus)
-    let p = free.find(p => p.line === line) ?? (this.pool.length >= 6 ? free[0] : undefined)
+  private fetch(i: number, run: Run) {
+    const { line, bus = false } = this.index.lines[run.line], sign = `${line} ${run.headsign}`, free = this.pool.filter(p => p.used < 0 && p.bus === bus)
+    let p = free.find(p => p.sign === sign) ?? (this.pool.length >= 6 ? free[0] : undefined)
     if (!p) {
-      this.pool.push(p = { tram: bus ? new Bus() : new Tram(), bus, line: -1, used: -1 })
+      this.pool.push(p = { tram: bus ? new Bus() : new Tram(), bus, sign: '', used: -1 })
       this.root.add(p.tram.root)
     }
-    if (p.line !== line) p.tram.setLine(this.index.lines[line].line, this.index.lines[line].headsign)
+    if (p.sign !== sign) p.tram.setLine(line, run.headsign)
     p.tram.setDriver(i + 1)
-    p.line = line
+    p.sign = sign
     p.used = i
     p.tram.root.visible = true
     return p

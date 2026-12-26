@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
 import { BUS_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
-import { departure, isHoliday, munichNow, nightOf, sameStops, trips, tripsAround, withTrip } from '../src/timetable.ts'
+import { arrival, departure, destination, isHoliday, lastStop, munichNow, nightOf, sameStops, serves, tripOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
@@ -184,6 +184,22 @@ test('built lines run to time and stay on the ground', { skip: real }, () => {
     }
   }
 })
+test('a trip can serve a part of the route', () => {
+  const data = { ...bend(120), headsign: 'D', turn: 640, stops: ['A', 'B', 'C', 'D'].map((name, i) => ({ name, s: 50 + 150 * i, arr: 0, dep: 0 })) }
+  const line = { headsign: 'D', stops: ['A', 'B', 'C', 'D'] }
+  const table = { profiles: [[0, 0, 60, 60, 120, 120, 180, 180], [0, 0, 60, 70], [0, 0, 60, 60, 120, 125]], first: [0, 1, 0], beyond: [0, 0, 'Z'], lists: [[[1000, 0], [1100, 1], [1200, 2]] as [number, number][]], days: [0, 0, 0, 0, 0, 0, 0, 0] }
+  const [full, short, onward] = trips(table, 0)
+  assert.deepEqual([full, short, onward].map(t => destination(line, t)), ['D', 'C', 'Z'])
+  assert.deepEqual([0, 1, 2, 3].map(k => serves(short, k)), [false, true, true, false])
+  assert.deepEqual([departure(short, 1), arrival(short, 2), departure(short, 2)], [1100, 1160, 1170])
+  const ride = withTrip(data, short)
+  assert.deepEqual(ride.stops.map(s => [s.name, s.s, s.arr]), [['B', 200, 1100], ['C', 350, 1160]])
+  assert.equal(ride.turn, undefined)                    // only whole trips go round the loop
+  assert.equal(withTrip(data, full).turn, 640)
+  assert.ok(withTrip(data, onward).beyond)
+  check(new Ride(ride))
+  assert.deepEqual(tripOf({ ...table, first: undefined, beyond: undefined }, 0, 5), { start: 5, times: table.profiles[0], first: 0, beyond: undefined })
+})
 test('every departure of the week can be driven', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const usual = new Map<string, string[]>()              // the first ride of a direction has all stops, variants fewer
@@ -203,7 +219,7 @@ test('every departure of the week can be driven', { skip: real }, () => {
       if (night && (day === 4 || day === 5)) assert.ok(list.length > trips(table, 0).length, `${l.file}: more trams at the weekend`)
       for (const t of list) {
         assert.ok(night ? t.start > 25 * 3600 && t.start < 29 * 3600 : t.start > 4 * 3600 && t.start < 28 * 3600, `${l.file}: leaves at ${t.start / 3600} h`)
-        assert.equal(t.times.length, 2 * data.stops.length)
+        assert.ok(t.first >= 0 && lastStop(t) < data.stops.length && t.times.length >= 4, `${l.file}: stops of a trip`)
         if (seen.has(t.times)) continue               // same running times, other hour
         seen.add(t.times)
         const r = new Ride(withTrip(data, t)), late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)

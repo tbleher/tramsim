@@ -11,10 +11,10 @@ import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Bus } from './bus.ts'
 import { Tram, type Vehicle } from './tram.ts'
-import { walkTime, type Journey } from './journeys.ts'
+import { walkTime, type Journey, type Leg } from './journeys.ts'
 import { metres, Planner } from './planner.ts'
 import { lengthOf } from './traffic.ts'
-import { DAYS, departure, munichNow, nightOf, sameStops, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
+import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -95,6 +95,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     if (tour !== plan) return                            // got off meanwhile
     if (signs) { scene.remove(signs); disposeSigns(signs) }
     ride = new Ride(trip ? withTrip(data, trip) : data)
+    stop -= trip?.first ?? 0                              // from here on among the stops of the ride
     signs = makeSigns(ride)
     if (lights) { scene.remove(lights.root); lights.dispose() }
     lights = new TrafficLights(ride)
@@ -115,7 +116,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     }
     setView(view)
     document.querySelector('#views [data-view="cab"]')!.textContent = data.bus ? 'Fahrerplatz' : 'Fahrerstand'
-    vehicle.setLine(data.line, data.headsign)
+    vehicle.setLine(data.line, ride.data.headsign)
     vehicle.root.visible = true
     t = clock === undefined ? Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
       : Math.min(Math.max(0, clock - ride.start), ride.arrivals[stop] - 8)      // the last seconds of the arrival are always seen
@@ -134,6 +135,8 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     $('message').textContent = `Die Linie konnte nicht geladen werden (${(e as Error).message}). Bitte noch einmal versuchen.`
   } finally { boarding = false }
 }
+/** Where to get off, among the stops of the ride. */
+const placeOff = (l: Leg) => l.to - l.trip.first
 function startTour(journey: Journey, day: number) {
   if (boarding) return
   tour = { journey, day, leg: 0 }
@@ -165,7 +168,7 @@ function skip() {
     sharpness.settle()
     return
   }
-  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, tour ? tour.journey.legs[tour.leg].to : ride.data.stops.length - 1)
+  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, tour ? placeOff(tour.journey.legs[tour.leg]) : ride.data.stops.length - 1)
   if (st.turning) { t = ride.duration; return }
   if (st.standing && st.stop === k) return
   t = ride.arrivals[k] - 6                              // see the last metres into the stop
@@ -187,7 +190,7 @@ function updateHud(r: Ride) {
   if (key === shown) return
   shown = key
   if (tour) return showTour(r, tour.journey, tour.leg, st)
-  $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done || st.standing && st.stop === stops.length - 1 ? 'Endstation dieser Fahrt' : st.turning ? 'Wendeschleife' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
+  $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done || st.standing && st.stop === stops.length - 1 ? r.data.beyond ? 'Hier endet die Fahrt im Spiel' : 'Endstation dieser Fahrt' : st.turning ? 'Wendeschleife' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
   $('next').textContent = stops[st.stop].name
   $('upcoming').replaceChildren(...stops.slice(st.stop + 1, st.stop + 4).map((s, i) => {
     const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('time')
@@ -198,10 +201,10 @@ function updateHud(r: Ride) {
   }))
 }
 
-const vehicleName = (l: Index['lines'][number]) => `${l.bus ? 'Bus' : 'Tram'} ${l.line} Richtung ${l.headsign}`
+const vehicleName = ({ line, trip }: Leg) => { const l = index.lines[line]; return `${l.bus ? 'Bus' : 'Tram'} ${l.line} Richtung ${destination(l, trip)}` }
 /** The same board for a connection: it ends where the passenger gets off and names the next vehicle. */
 function showTour(r: Ride, { legs, walk }: Journey, k: number, st: State) {
-  const { from, to } = legs[k], next = legs[k + 1], stops = r.data.stops
+  const from = legs[k].from - legs[k].trip.first, to = placeOff(legs[k]), next = legs[k + 1], stops = r.data.stops
   const row = (text: string, time?: number, then = false) => {
     const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('time')
     a.textContent = text
@@ -212,7 +215,7 @@ function showTour(r: Ride, { legs, walk }: Journey, k: number, st: State) {
   }
   if (platform) {
     $('label').textContent = waiting ? 'Umgebung wird geladen' : 'Umsteigen, warten auf'
-    $('next').textContent = vehicleName(index.lines[legs[k].line])
+    $('next').textContent = vehicleName(legs[k])
     $('upcoming').replaceChildren(row(`Abfahrt ${stops[from].name}`, r.start + r.departures[from], true), ...legs[k].walk > 20 ? [row(`nach ${metres(legs[k].walk)} zu Fuß`)] : [])
     return
   }
@@ -221,7 +224,7 @@ function showTour(r: Ride, { legs, walk }: Journey, k: number, st: State) {
     : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
   $('next').textContent = stops[st.stop].name
   $('upcoming').replaceChildren(...stops.slice(st.stop + 1, Math.min(st.stop + 4, to + 1)).map((s, i) => row(s.name, r.start + r.arrivals[st.stop + 1 + i])),
-    ...next ? [row(`${stops[to].name}: umsteigen in ${vehicleName(index.lines[next.line])}`, departure(next.trip, next.from), true)]
+    ...next ? [row(`${stops[to].name}: umsteigen in ${vehicleName(next)}`, departure(next.trip, next.from), true)]
       : [row(`${stops[to].name}: aussteigen${walk ? `, dann ${metres(walk)} zu Fuß` : ''}`, r.start + r.arrivals[to], true)])
 }
 
@@ -266,7 +269,7 @@ function frame(now: number) {
   if (ride && !waiting && !paused && now - last < 200 && sharpness.frame(now - last)) resize()
   last = now
   if (ride && world) {
-    const end = tour && !platform ? ride.arrivals[tour.journey.legs[tour.leg].to] + ALIGHT : ride.duration
+    const end = tour && !platform ? ride.arrivals[placeOff(tour.journey.legs[tour.leg])] + ALIGHT : ride.duration
     if (!paused && !waiting) t = Math.min(end, t + dt * rate)
     if (platform && t >= ride.arrivals[platform.stop] + DOORS) aboard()
     else if (tour && !platform && !waiting && !boarding && t >= end && tour.journey.legs[tour.leg + 1]) change()
@@ -389,22 +392,23 @@ function rideCard(rides: number[]) {
   let tables: Timetable[] | null = null, list: Choice[] = []
   const show = () => {
     const c = list[Number(when.value)]
-    if (c) m.textContent = `Fahrzeit ${Math.round((c.trip.times[c.trip.times.length - 2] - c.trip.times[2 * c.stop + 1]) / 60)} Min.`
+    if (c) m.textContent = `Fahrzeit ${Math.round((c.trip.times[c.trip.times.length - 2] - c.trip.times[2 * (c.stop - c.trip.first) + 1]) / 60)} Min.`
   }
   const fill = (chosen?: Choice) => {
     if (!tables) return
     const place = Number(pick.value), day = Number($<HTMLSelectElement>('day').value)
     list = tables.flatMap((table, k) => {
       const stop = stopsOf[k][place]
-      return stop < 0 ? [] : trips(table, day).map(trip => ({ ride: rides[k], trip, stop, time: departure(trip, stop) }))
+      return stop < 0 ? [] : trips(table, day).filter(t => serves(t, stop) && stop < lastStop(t)).map(trip => ({ ride: rides[k], trip, stop, time: departure(trip, stop) }))
     }).sort((a, b) => a.time - b.time)
     when.replaceChildren(...list.map((c, k) => {
       const night = nightOf(c.time, day)
-      return new Option(clock(c.time) + (night && ` (${night})`), String(k))
+      const end = index.lines[c.ride].stops[lastStop(c.trip)]
+      return new Option(clock(c.time) + (end === l.to ? '' : ` nur bis ${end}`) + (night && ` (${night})`), String(k))
     }))
     if (!list.length) when.append(new Option(tables.some(table => trips(table, day).length) ? 'hält hier an diesem Tag nicht' : 'fährt an diesem Tag nicht'))
     b.disabled = when.disabled = !list.length
-    const same = chosen ? list.findIndex(c => c.ride === chosen.ride && c.trip.start === chosen.trip.start) : -1
+    const same = chosen ? list.findIndex(c => c.ride === chosen.ride && c.trip.start === chosen.trip.start && c.trip.times === chosen.trip.times) : -1
     if (list.length) when.value = String(same >= 0 ? same : Math.max(0, list.findIndex(c => c.time >= wish)))
     show()
   }

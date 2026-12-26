@@ -3,15 +3,26 @@ import type { LineData } from './ride.ts'
 
 export const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Feiertag']
 export interface Timetable {
-  profiles: number[][]                                  // arrival and departure at every stop, s after the first departure
+  profiles: number[][]                                  // arrival and departure at every stop served, s after the first departure
+  first?: number[]                                      // for each profile the stop of the route where it begins; 0 without this
+  beyond?: (string | 0)[]                               // for each profile the destination, if the vehicle leaves the built route and goes on
   lists: [departure: number, profile: number][][]       // s after midnight; beyond 24 h for trips after midnight
   days: number[]                                        // for each of DAYS an index into lists
 }
-export interface Trip { times: number[]; start: number }
+/** Stops are counted along the route everywhere; a trip may serve only a part of them, from `first` on. */
+export interface Trip { times: number[]; start: number; first: number; beyond?: string }
 
+export const tripOf = (t: Timetable, profile: number, start: number): Trip =>
+  ({ start, times: t.profiles[profile], first: t.first?.[profile] ?? 0, beyond: t.beyond?.[profile] || undefined })
 export function trips(t: Timetable, day: number): Trip[] {
-  return t.lists[t.days[day]].map(([start, p]) => ({ start, times: t.profiles[p] }))
+  return t.lists[t.days[day]].map(([start, p]) => tripOf(t, p, start))
 }
+/** The last stop a trip serves on the built route. */
+export const lastStop = (t: Trip) => t.first + t.times.length / 2 - 1
+export const serves = (t: Trip, stop: number) => stop >= t.first && stop <= lastStop(t)
+/** What the vehicle has on its sign. */
+export const destination = (line: { headsign: string; stops: string[] }, t: Trip) =>
+  t.beyond ?? (lastStop(t) === line.stops.length - 1 ? line.headsign : line.stops[lastStop(t)])
 /** Trips of a day with those of the night before and of the next morning, all on the clock of that day, in order.
  *  Which weekday a holiday falls on is not known: ordinary weekdays are taken around it. */
 export function tripsAround(t: Timetable, day: number): Trip[] {
@@ -23,11 +34,14 @@ export function tripsAround(t: Timetable, day: number): Trip[] {
   ]
 }
 /** Departure at a stop, s after midnight of the day the trip belongs to. */
-export const departure = (t: Trip, stop: number) => t.start + t.times[2 * stop + 1]
+export const departure = (t: Trip, stop: number) => t.start + t.times[2 * (stop - t.first) + 1]
+export const arrival = (t: Trip, stop: number) => t.start + t.times[2 * (stop - t.first)]
 
-/** The line with the times of one trip. */
+/** The line with the times of one trip, and only the stops it serves. */
 export function withTrip(data: LineData, t: Trip): LineData {
-  return { ...data, stops: data.stops.map((s, i) => ({ ...s, arr: t.start + t.times[2 * i], dep: t.start + t.times[2 * i + 1] })) }
+  const whole = lastStop(t) === data.stops.length - 1 && !t.beyond
+  return { ...data, headsign: destination({ headsign: data.headsign, stops: data.stops.map(s => s.name) }, t), beyond: !!t.beyond, turn: whole ? data.turn : undefined,
+    stops: data.stops.slice(t.first, lastStop(t) + 1).map((s, i) => ({ ...s, arr: t.start + t.times[2 * i], dep: t.start + t.times[2 * i + 1] })) }
 }
 
 /** For each stop of a line its place in a variant that leaves some of them out, or -1. */

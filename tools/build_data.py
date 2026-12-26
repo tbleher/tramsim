@@ -224,11 +224,50 @@ def load_gtfs(lines):
         dates = typical_days(runs, service)
         # the morning after each of them; Monday follows Sunday, so that the week closes
         after = dates[1:7] + [dates[0], dates[7] and dates[7] + datetime.timedelta(1)]
-        for d, v in fit.items():
-            out[line, d]["days"] = [sorted((times[t] for t in v if day and trips[t][3] in runs[next_ if t in late else day]), key=lambda x: x[0][3])
+        ways, parts = {d: [s["name"] for s in out[line, d]["stops"]] for d in sorted(fit)}, {d: [(t, (0, slice(None), None)) for t in v] for d, v in fit.items()}
+        whole = {t for v in fit.values() for t in v}
+        for t, (key, *_) in trips.items():
+            if key[0] == line and t not in whole:
+                for d in ways:                               # the usual way comes before its variant
+                    if d[0] == key[1][0] and (part := on_route(names[t], ways[d])):
+                        parts[d].append((t, part))
+                        break
+        for d, v in parts.items():
+            out[line, d]["days"] = [sorted(((first, beyond, times[t][cut]) for t, (first, cut, beyond) in v if day and trips[t][3] in runs[next_ if t in late else day]),
+                                           key=lambda x: (x[2][0][3], x[0]))
                                     for day, next_ in zip(dates, after)]
-        log(f"line {line}: week of {dates[0]}, holiday {dates[7]}, trips per day {[sum(len(out[line, d]['days'][k]) for d in fit) for k in range(8)]}")
+        count = lambda k, some: sum(some(len(x[2]) == len(ways[d]) and not x[1]) for d in fit for x in out[line, d]["days"][k])
+        log(f"line {line}: week of {dates[0]}, holiday {dates[7]}, trips per day {[count(k, bool) for k in range(8)]}, "
+            f"on a part of the route {[count(k, lambda x: not x) for k in range(8)]}")
     return out
+
+
+def on_route(names, way):
+    """The part of a route that a shorter trip serves: (first stop of the route, slice of its stops, where it goes from there).
+
+    Also for trips that come from or go on to places outside the built route, which they join or leave near its end. None if it is on another way."""
+    a, b = 0, len(names)
+    while b - a > 1 and names[a] == names[a + 1]:            # some begin or end with two platforms of one stop
+        a += 1
+    while b - a > 1 and names[b - 1] == names[b - 2]:
+        b -= 1
+    names = names[a:b]
+    for i in range(len(way) - len(names) + 1):
+        if way[i:i + len(names)] == names:
+            return (i, slice(a, b), None) if len(names) > 2 else None
+    if names[0] in way:
+        i, k = way.index(names[0]), 0
+        while k < len(names) and i + k < len(way) and names[k] == way[i + k]:
+            k += 1
+        if k > 2 and len(names) - k > 2 and i + k >= len(way) - 3:
+            return i, slice(a, a + k), names[-1]
+    if names[-1] in way:
+        j, k = len(way) - 1 - way[::-1].index(names[-1]), 0
+        while k < len(names) and k <= j and names[-1 - k] == way[j - k]:
+            k += 1
+        if k > 2 and len(names) - k > 2 and j - k + 1 <= 3:
+            return j - k + 1, slice(b - k, b), None
+    return None
 
 
 def running_days(rows):
@@ -277,17 +316,21 @@ def timetable(trip, first, n):
     profiles, lists, days = [], [], []
     for day in trip["days"]:
         l = []
-        for t in day:
-            part = t[first:first + n]
+        for begin, beyond, t in day:
+            a, b = max(begin, first), min(begin + len(t), first + n)
+            if b - a < 2:
+                continue
+            part = t[a - begin:b - begin]
             start = part[0][3]
-            profile = [v - start for _, _, arr, dep in part for v in (arr, dep)]
+            profile = [v - start for _, _, arr, dep in part for v in (arr, dep)], a - first, beyond or 0
             if profile not in profiles:
                 profiles.append(profile)
             l.append([start, profiles.index(profile)])
+        l.sort(key=lambda x: x[0])
         if l not in lists:
             lists.append(l)
         days.append(lists.index(l))
-    return {"profiles": profiles, "lists": lists, "days": days}
+    return {"profiles": [p for p, *_ in profiles], "first": [f for _, f, _ in profiles], "beyond": [b for *_, b in profiles], "lists": lists, "days": days}
 
 
 # ---------------------------------------------------------------- track path
