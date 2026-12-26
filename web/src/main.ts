@@ -279,7 +279,7 @@ function rideCard(l: Index['lines'][number], i: number) {
   text.textContent = `Richtung ${l.headsign}`
   s.textContent = `ab ${l.from}`
   text.append(s)
-  m.textContent = `${l.minutes} Min.`
+  m.textContent = `Fahrzeit ${l.minutes} Min.`
   b.append(text, m)
   const card = document.createElement('div'), pick = document.createElement('select'), when = document.createElement('select')
   card.className = 'card'
@@ -295,7 +295,7 @@ function rideCard(l: Index['lines'][number], i: number) {
   let table: Timetable | null = null, list: Trip[] = []
   const show = () => {
     const stop = Number(pick.value), t = list[Number(when.value)]
-    if (t) m.textContent = `${Math.round((t.times[t.times.length - 2] - t.times[2 * stop + 1]) / 60)} Min.`
+    if (t) m.textContent = `Fahrzeit ${Math.round((t.times[t.times.length - 2] - t.times[2 * stop + 1]) / 60)} Min.`
   }
   const fill = (chosen?: number) => {
     if (!table) return
