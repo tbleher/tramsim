@@ -108,7 +108,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses: lines 50 to 64 and 100 (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`). Not published yet.
+- Buses: lines 50 to 64 and 100 (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
@@ -129,7 +129,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
   - Other buses are planned together with the trams (`traffic.ts`: `Rail.bus` sets length and width) and seen from both;
     `others.ts` draws them, simple ones beyond 110 m. Displays list them.
-- Connections from stop to stop (`web/src/journeys.ts`, pure; `planner.ts` is the form "Verbindung" on the start page). Not published yet.
+- Connections from stop to stop (`web/src/journeys.ts`, pure; `planner.ts` is the form "Verbindung" on the start page).
   - RAPTOR search in the browser over all timetables (39 kB compressed), at most four vehicles, 20 to 140 ms. Positions of the stops
     are in `index.json` (`at`). Walks: up to 300 m as the crow flies, 450 m between platforms of the same name; 60 s to change.
   - A further change must save 3 minutes; of the same lines at most three departures are offered. `easier()` moves a change to
@@ -180,10 +180,11 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Shop names are always on; the button "Läden" is gone.
 - 2026-12-26: Bus 100 as a local trial (36 rides in all), with lane markings along its route.
 - 2026-12-26: Other buses on the road, and bus lines 50 to 64 (62 rides in all, 2976 chunks,
-  103.2 MB; not published yet).
-- 2026-12-26: Connections from stop to stop with changes (not published yet).
+  103.2 MB).
+- 2026-12-26: Connections from stop to stop with changes.
 - 2026-12-26: Line 50 also runs on Sundays and holidays, on its shorter route (64 rides in all).
 - 2026-12-26: Trips over a part of the route, about 900 more on a weekday.
+- 2026-12-26: Buses, connections and trips over a part of the route published.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 
