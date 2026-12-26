@@ -30,7 +30,7 @@ import shapely.ops
 import tifffile
 from pyproj import Transformer
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
-from shapely.ops import linemerge, polygonize, unary_union
+from shapely.ops import substring, linemerge, polygonize, unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
@@ -135,7 +135,9 @@ def secs(t):
 
 
 def load_gtfs(lines):
-    """For each (line, direction): the trip on the most used shape nearest noon."""
+    """For each (line, direction): the trip on the most used shape nearest noon.
+
+    A direction like "0b" is a variant: the trips between the same ends that leave out some of the stops."""
     z = zipfile.ZipFile(download(GTFS_URL, RAW / "gtfs/mvg.zip"))
     rows = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
     routes = {r["route_id"]: r for r in rows("routes.txt")
@@ -150,7 +152,6 @@ def load_gtfs(lines):
             trips[t["trip_id"]] = key, t["shape_id"], t["route_id"], t["service_id"]
             use[key][t["shape_id"]] += 1
     shape_of = {k: c.most_common(1)[0][0] for k, c in use.items()}
-    chosen = set(shape_of.values())
 
     # stop_times.txt is huge (all buses): keep only the lines wanted, as small tuples
     times = collections.defaultdict(list)
@@ -169,13 +170,35 @@ def load_gtfs(lines):
         if v[0][3] < (12 if trips[trip][0][0] in NIGHT_LINES else 4) * 3600:
             late.add(trip)
             times[trip] = [(i, stop, arr + 86400, dep + 86400) for i, stop, arr, dep in v]
+    stops = {s["stop_id"]: s for s in rows("stops.txt")}
+    named = lambda trip: [stops[i]["stop_name"] for _, i, _, _ in times[trip]]
+    runs = running_days(rows)
+    names, usual = {t: named(t) for t in times}, {}
+    for t in times:
+        if trips[t][1] == shape_of[trips[t][0]]:
+            usual.setdefault(trips[t][0], names[t])
+    for key, all_ in usual.items():
+        fewer = [t for t in times if trips[t][0] == key and len(names[t]) < len(all_) and (names[t][0], names[t][-1]) == (all_[0], all_[-1])]
+        fewer = [t for t in fewer if (rest := iter(all_)) and all(n in rest for n in names[t])]
+        if not fewer:
+            continue
+        course = collections.Counter(tuple(names[t]) for t in fewer).most_common(1)[0][0]
+        fewer = [t for t in fewer if tuple(names[t]) == course]
+        service = collections.Counter(trips[t][3] for t in fewer)
+        if max(sum(service[s] for s in day) for day in runs.values()) < 20:
+            continue             # single trips stay left out
+        variant = key[0], key[1] + "b"
+        shape_of[variant] = collections.Counter(trips[t][1] for t in fewer).most_common(1)[0][0]
+        for t in fewer:
+            trips[t] = variant, *trips[t][1:]
+        log(f"line {key[0]} direction {key[1]}: variant without {', '.join(n for n in all_ if n not in course)}")
+    chosen = set(shape_of.values())
     best = {}
     for trip, v in times.items():
         key, shape, *_ = trips[trip]
         if shape == shape_of[key]:
             rank = abs(v[0][3] - 12 * 3600), trip
             best[key] = min(best.get(key, rank), rank)
-    stops = {s["stop_id"]: s for s in rows("stops.txt")}
     shapes = collections.defaultdict(list)
     for r in rows("shapes.txt"):
         if r["shape_id"] in chosen:
@@ -194,10 +217,8 @@ def load_gtfs(lines):
         out[line, d]["headsign"] = out[line, d]["stops"][-1]["name"]
 
     # all trips along exactly this route, for each kind of day
-    runs = running_days(rows)
-    named = lambda trip: [stops[i]["stop_name"] for _, i, _, _ in times[trip]]
     for line in {l for l, _ in out}:
-        fit = {d: [t for t, (key, *_) in trips.items() if key == (line, d) and named(t) == [s["name"] for s in out[line, d]["stops"]]]
+        fit = {d: [t for t, (key, *_) in trips.items() if key == (line, d) and names[t] == [s["name"] for s in out[line, d]["stops"]]]
                for l, d in out if l == line}
         service = collections.Counter(trips[t][3] for v in fit.values() for t in v)
         dates = typical_days(runs, service)
@@ -759,7 +780,7 @@ def lanes_of(t):
     return n, min(LANE, w / n), fore, n - fore
 
 
-def bus_path(trip, line):
+def bus_path(trip, line, variant=False):
     """Like make_path(), but in the lane of a bus. Also returns which points are on bridges, and the tunnels."""
     refs = "|".join(BUS_LINES)
     elements = overpass(f'[out:json][timeout:90];relation({CITY})["route"="bus"]["ref"~"^({refs})$"]["operator"~"Münchner Verkehrsgesellschaft"];'
@@ -774,11 +795,19 @@ def bus_path(trip, line):
                 best = min(best, (float(np.mean(off)), r), key=lambda t: t[0])
     # MVG's shape sometimes makes a detour that the running times know nothing of: then take the usual route past all stops
     at = [shape.project(Point(p["xy"])) for p in trip["stops"]]
-    if max((b - a) / max(60, q["arr"] - p["dep"]) for a, b, p, q in zip(at, at[1:], trip["stops"], trip["stops"][1:])) > 75 / 3.6:
+    fast = [i for i, (a, b, p, q) in enumerate(zip(at, at[1:], trip["stops"], trip["stops"][1:])) if (b - a) / max(60, q["arr"] - p["dep"]) > 75 / 3.6]
+    if fast:
         for r in elements:
             if r["type"] == "relation" and r["tags"]["ref"] == line and (l := stitch(r)) is not None and l.length < shape.length:
                 off = [l.distance(Point(p["xy"])) for p in trip["stops"]]
                 if max(off) < 50 and l.project(Point(trip["stops"][0]["xy"])) < l.project(Point(trip["stops"][-1]["xy"])):
+                    if variant:                         # OSM only knows the usual way: take no more of it than needed
+                        i, j = max(0, fast[0] - 1), min(len(at) - 1, fast[-1] + 2)      # the stop there can lie on the detour
+                        a, b = (l.project(Point(trip["stops"][k]["xy"])) for k in (i, j))
+                        length, shape = shape.length, LineString([*substring(shape, 0, at[i]).coords, *substring(l, a, b).coords, *substring(shape, at[j], shape.length).coords])
+                        log(f"  the MVG shape is too long from {trip['stops'][i]['name']} to {trip['stops'][j]['name']}: {length:.0f} m cut to {shape.length:.0f} m")
+                        best = 1e9, None
+                        break
                     best = min(best, (0.0, r), key=lambda t: t[0])
                     log(f"  the MVG shape is too long for the timetable, using the OSM route of {l.length:.0f} instead of {shape.length:.0f} m")
     legs = []                                                # (points, tags, along the way)
@@ -1800,11 +1829,12 @@ def main():
                 if line in BUS_LINES:
                     if r[1:]:
                         ap.error("bus lines are only built in full")
-                    paths.append((line, d, trip, bus_path(trip, line)))
+                    paths.append((line, d, trip, bus_path(trip, line, d.endswith("b"))))
                     continue
                 own = [x for x in relations if x["tags"].get("ref") == line]
                 paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)), relations)))
 
+    paths.sort(key=lambda p: len(p[1]))                       # variants last: tests and #line= count the rides
     add_loops([p for p in paths if not p[3].get("bus")])
     buses = [p for *_, p in paths if p.get("bus")]
     lanes = unary_union([LineString(p["xy"]).simplify(.02) for p in buses])          # empty without buses

@@ -80,7 +80,7 @@ export class Network {
     for (const j of all.sort((a, b) => a.arrive - b.arrive || changes(a) - changes(b) || onFoot(a) - onFoot(b) || b.leave - a.leave))
       if (!all.some(o => better(o, j) && !better(j, o)) && !kept.some(o => better(o, j))) kept.push(j)
     const quickest = Math.min(...kept.map(j => j.arrive - j.leave))
-    const route = (j: Journey) => j.legs.map(l => l.line).join()
+    const route = (j: Journey) => j.legs.map(({ line }) => this.lines[line].line + this.lines[line].to).join()
     return kept.filter((j, i) => j.arrive - j.leave <= 2 * quickest + 900 && kept.slice(0, i).filter(k => route(k) === route(j)).length < ALIKE).slice(0, MOST)
   }
 

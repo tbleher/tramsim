@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
 import { BUS_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
-import { departure, isHoliday, munichNow, nextTrip, nightOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
+import { departure, isHoliday, munichNow, nightOf, sameStops, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
@@ -186,16 +186,20 @@ test('built lines run to time and stay on the ground', { skip: real }, () => {
 })
 test('every departure of the week can be driven', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  const usual = new Map<string, string[]>()              // the first ride of a direction has all stops, variants fewer
+  const daily = new Map<string, number[]>()              // departures of all variants together
   for (const l of index.lines) {
+    const way = `${l.line} from ${l.from} to ${l.to}`, all = usual.get(way) ?? l.stops
+    usual.set(way, all)
+    assert.deepEqual(sameStops(all, l.stops).filter(k => k >= 0), l.stops.map((_: string, k: number) => k), `${l.file}: not a part of the usual stops`)
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
     assert.equal(table.days.length, 8)
     const seen = new Set<number[]>()
     for (let day = 0; day < 8; day++) {
       const list = trips(table, day)
-      if (l.bus && !list.length) continue             // some buses do not run at weekends
-      const night = l.line.startsWith('N'), some = night ? 2 : 5
-      assert.ok(list.length > (night ? 2 : 20), `${l.file}: only ${list.length} trips on day ${day}`)
-      assert.equal(nextTrip(list, 3, departure(list[some], 3) - 1), some)
+      const night = l.line.startsWith('N'), sums = daily.get(way) ?? Array(8).fill(0)
+      sums[day] += list.length
+      daily.set(way, sums)
       if (night && (day === 4 || day === 5)) assert.ok(list.length > trips(table, 0).length, `${l.file}: more trams at the weekend`)
       for (const t of list) {
         assert.ok(night ? t.start > 25 * 3600 && t.start < 29 * 3600 : t.start > 4 * 3600 && t.start < 28 * 3600, `${l.file}: leaves at ${t.start / 3600} h`)
@@ -207,6 +211,7 @@ test('every departure of the week can be driven', { skip: real }, () => {
       }
     }
   }
+  for (const [way, sums] of daily) assert.ok(Math.min(...sums) > (way.startsWith('N') ? 2 : 20), `${way}: trips per day ${sums}`)
 })
 test('all chunk files are intact', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))

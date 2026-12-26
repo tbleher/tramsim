@@ -14,7 +14,7 @@ import { Tram, type Vehicle } from './tram.ts'
 import { walkTime, type Journey } from './journeys.ts'
 import { metres, Planner } from './planner.ts'
 import { lengthOf } from './traffic.ts'
-import { DAYS, departure, munichNow, nextTrip, nightOf, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
+import { DAYS, departure, munichNow, nightOf, sameStops, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -360,10 +360,13 @@ let refresh: (() => void)[] = []      // the cards on show, to be called when th
 function chooseLine(name: string) {
   refresh = []
   for (const b of $('lines').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name))
-  $('rides').replaceChildren(...index.lines.flatMap((l, i) => l.line === name ? [rideCard(l, i)] : []))
+  const directions = new Map<string, number[]>()
+  index.lines.forEach((l, i) => { if (l.line === name) directions.set(l.from + l.to, [...directions.get(l.from + l.to) ?? [], i]) })
+  $('rides').replaceChildren(...[...directions.values()].map(rideCard))
 }
-/** One direction: where to get on, and which departure. */
-function rideCard(l: Index['lines'][number], i: number) {
+/** One direction: where to get on, and which departure. Several rides are variants; the first has all stops, the others leave some out. */
+function rideCard(rides: number[]) {
+  const l = index.lines[rides[0]], stopsOf = rides.map(i => sameStops(l.stops, index.lines[i].stops))
   const b = document.createElement('button'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
   b.className = 'ride'
   text.textContent = `Richtung ${l.headsign}`
@@ -382,31 +385,41 @@ function rideCard(l: Index['lines'][number], i: number) {
   pick.append(...l.stops.slice(0, -1).map((name, k) => new Option(name, String(k))))      // the last stop is not offered
   card.append(b, field('Einstieg', pick), field('Abfahrt', when))
 
-  let table: Timetable | null = null, list: Trip[] = []
+  type Choice = { ride: number; trip: Trip; stop: number; time: number }          // stop: that of the ride
+  let tables: Timetable[] | null = null, list: Choice[] = []
   const show = () => {
-    const stop = Number(pick.value), t = list[Number(when.value)]
-    if (t) m.textContent = `Fahrzeit ${Math.round((t.times[t.times.length - 2] - t.times[2 * stop + 1]) / 60)} Min.`
+    const c = list[Number(when.value)]
+    if (c) m.textContent = `Fahrzeit ${Math.round((c.trip.times[c.trip.times.length - 2] - c.trip.times[2 * c.stop + 1]) / 60)} Min.`
   }
-  const fill = (chosen?: number) => {
-    if (!table) return
-    const stop = Number(pick.value)
-    list = trips(table, Number($<HTMLSelectElement>('day').value))
-    when.replaceChildren(...list.map((t, k) => {
-      const time = departure(t, stop), night = nightOf(time, Number($<HTMLSelectElement>('day').value))
-      return new Option(clock(time) + (night && ` (${night})`), String(k))
+  const fill = (chosen?: Choice) => {
+    if (!tables) return
+    const place = Number(pick.value), day = Number($<HTMLSelectElement>('day').value)
+    list = tables.flatMap((table, k) => {
+      const stop = stopsOf[k][place]
+      return stop < 0 ? [] : trips(table, day).map(trip => ({ ride: rides[k], trip, stop, time: departure(trip, stop) }))
+    }).sort((a, b) => a.time - b.time)
+    when.replaceChildren(...list.map((c, k) => {
+      const night = nightOf(c.time, day)
+      return new Option(clock(c.time) + (night && ` (${night})`), String(k))
     }))
-    if (!list.length) when.append(new Option('fährt an diesem Tag nicht'))
+    if (!list.length) when.append(new Option(tables.some(table => trips(table, day).length) ? 'hält hier an diesem Tag nicht' : 'fährt an diesem Tag nicht'))
     b.disabled = when.disabled = !list.length
-    if (list.length) when.value = String(chosen ?? nextTrip(list, stop, wish))
+    const same = chosen ? list.findIndex(c => c.ride === chosen.ride && c.trip.start === chosen.trip.start) : -1
+    if (list.length) when.value = String(same >= 0 ? same : Math.max(0, list.findIndex(c => c.time >= wish)))
     show()
   }
   when.append(new Option('…'))
   when.disabled = true
-  getTimes(l.times).then(t => { table = t; fill() }, () => when.replaceChildren(new Option('Fahrplan nicht geladen')))
-  pick.onchange = () => fill(list.length ? Number(when.value) : undefined)                 // same tram, other stop
-  when.onchange = () => { wish = departure(list[Number(when.value)], Number(pick.value)); show() }
+  Promise.all(rides.map(i => getTimes(index.lines[i].times))).then(t => { tables = t; fill() }, () => when.replaceChildren(new Option('Fahrplan nicht geladen')))
+  pick.onchange = () => fill(list[Number(when.value)])                                     // same tram, other stop
+  when.onchange = () => { wish = list[Number(when.value)].time; show() }
   refresh.push(() => fill())
-  b.onclick = () => { if (boarding) return; tour = null; board(i, 0, Number(pick.value), list[Number(when.value)], Number($<HTMLSelectElement>('day').value)) }
+  b.onclick = () => {
+    const c = list[Number(when.value)]
+    if (boarding || !c) return
+    tour = null
+    board(c.ride, 0, c.stop, c.trip, Number($<HTMLSelectElement>('day').value))
+  }
   return card
 }
 const loaded = new Map<string, Promise<Timetable>>()

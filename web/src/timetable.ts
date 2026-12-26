@@ -30,9 +30,10 @@ export function withTrip(data: LineData, t: Trip): LineData {
   return { ...data, stops: data.stops.map((s, i) => ({ ...s, arr: t.start + t.times[2 * i], dep: t.start + t.times[2 * i + 1] })) }
 }
 
-/** Index of the first trip leaving the stop at or after a time; the first of the day if none is left. */
-export function nextTrip(list: Trip[], stop: number, time: number): number {
-  return Math.max(0, list.findIndex(t => departure(t, stop) >= time))
+/** For each stop of a line its place in a variant that leaves some of them out, or -1. */
+export function sameStops(all: string[], some: string[]): number[] {
+  let next = 0
+  return all.map(name => name === some[next] ? next++ : -1)
 }
 
 /** Name of the night in which a trip after midnight runs, '' for all others. */

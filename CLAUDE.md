@@ -65,7 +65,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Departures: `times_*.json` per ride holds all trips for Monday to Sunday and "Feiertag" (`timetable()`; read by
   `web/src/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
   regular week with most trips along the built route, because building sites change the timetable. Only trips over
-  exactly the built route are offered; short runs and diversions are left out. Times after midnight belong to the day
+  exactly the built route are offered; short runs and diversions are left out. If at least 20 trips a day between the same ends leave
+  out some stops, they are a ride of their own, a variant (`line_50_0b.json`): line 50 skips Feringastraße Ost and its detour on
+  Sundays and holidays. Variants come last in `index.json`; the start page shows one card per direction for all of them (`rideCard()`). Times after midnight belong to the day
   before and count beyond 24 h. MVG files trips of the small hours under the new day (all of N17 to N27, some of line 29);
   `load_gtfs()` moves them to the evening before. The page changes the day at 4:30 (`DAWN`), between the last night trams
   and the first day trams. These overlap, so other trams and displays use `tripsAround()`: the day, the night before and
@@ -177,6 +179,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Other buses on the road, and bus lines 50 to 64 (62 rides in all, 2976 chunks,
   103.2 MB; not published yet).
 - 2026-12-26: Connections from stop to stop with changes (not published yet).
+- 2026-12-26: Line 50 also runs on Sundays and holidays, on its shorter route (64 rides in all).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 
