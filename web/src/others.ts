@@ -1,17 +1,18 @@
 // Draws the other trams: detailed ones nearby, simple shapes in the distance.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { Bus, placeSections, simpleBus } from './bus.ts'
 import type { Platform } from './departures.ts'
 import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track, type Ride } from './ride.ts'
-import { put, Tram, TRAM_LENGTH } from './tram.ts'
+import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
 import { SIGHT, whereabouts, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
 const CLOSE = 110, FAR = 130          // m; a tram becomes detailed at the first and simple again at the second
-const SECTIONS = 4, MOST = 24         // simple trams drawn at once
+const SECTIONS = 4, MOST = 24, BUSES = 40      // simple trams and buses drawn at once
 
 export class OtherTrams {
   readonly root = new THREE.Group()
@@ -22,17 +23,22 @@ export class OtherTrams {
   private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
   private tracks: Track[] = []
   private order = 0
-  private pool: { tram: Tram; line: number; used: number }[] = []      // used: index of the tram shown, or -1
+  private pool: { tram: Vehicle; bus: boolean; line: number; used: number }[] = []      // used: index of the tram shown, or -1
   private far: THREE.InstancedMesh
   private panes: THREE.InstancedMesh
   private paneMaterial = new THREE.MeshBasicMaterial()
   private spot = new THREE.Object3D()
+  private farBus: { body: THREE.InstancedMesh; panes: THREE.InstancedMesh }[]
+  private spots = [new THREE.Object3D(), new THREE.Object3D()]
 
   constructor(private index: Index, private dir: string) {
     const { body, panes } = simple()
     this.far = new THREE.InstancedMesh(body, new THREE.MeshLambertMaterial({ vertexColors: true }), MOST * SECTIONS)
     this.panes = new THREE.InstancedMesh(panes, this.paneMaterial, MOST * SECTIONS)
-    for (const o of [this.far, this.panes]) { o.frustumCulled = false; o.count = 0; this.root.add(o) }
+    this.farBus = simpleBus().map(({ body, panes }) => ({
+      body: new THREE.InstancedMesh(body, this.far.material, BUSES), panes: new THREE.InstancedMesh(panes, this.paneMaterial, BUSES),
+    }))
+    for (const o of this.simple) { o.frustumCulled = false; o.count = 0; this.root.add(o) }
     this.worker.onmessage = (e: MessageEvent<Plan>) => {
       const { id, traffic, platforms, paths, error } = e.data
       if (id !== this.order) return                    // the passenger has changed trams meanwhile
@@ -45,7 +51,9 @@ export class OtherTrams {
     this.worker.onerror = () => { this.ready = true }
   }
 
-  /** Plan the trams around a ride. */
+  private get simple() { return [this.far, this.panes, ...this.farBus.flatMap(b => [b.body, b.panes])] }
+
+  /** Plan the trams and buses around a ride. */
   start(mine: number, trip: Trip | undefined, day: number) {
     this.clear()
     this.ready = false
@@ -55,7 +63,7 @@ export class OtherTrams {
 
   clear() {
     this.traffic = undefined
-    this.far.count = this.panes.count = 0
+    for (const o of this.simple) o.count = 0
     for (const p of this.pool) { p.used = -1; p.tram.root.visible = false }
   }
 
@@ -64,7 +72,7 @@ export class OtherTrams {
     if (!this.traffic) return
     const here = ride.point(s), { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
-    let n = 0
+    let n = 0, buses = 0
     trams.forEach((o, i) => {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
@@ -72,7 +80,19 @@ export class OtherTrams {
       if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run.line)).tram.place(track, at)
       else {
         if (shown) { shown.used = -1; shown.tram.root.visible = false }
-        if (d > SIGHT || n + SECTIONS > MOST * SECTIONS) return
+        if (d > SIGHT) return
+        if (this.index.lines[run.line].bus) {
+          if (buses === BUSES) return
+          placeSections(this.spots, track, at)
+          this.spots.forEach((spot, k) => {
+            spot.updateMatrix()
+            this.farBus[k].body.setMatrixAt(buses, spot.matrix)
+            this.farBus[k].panes.setMatrixAt(buses, spot.matrix)
+          })
+          buses++
+          return
+        }
+        if (n + SECTIONS > MOST * SECTIONS) return
         for (let k = 0; k < SECTIONS; k++, n++) {
           put(this.spot, track, at + TRAM_LENGTH / 2 - (k + .5) * HALF_LENGTH, 2.4)
           this.spot.updateMatrix()
@@ -83,14 +103,18 @@ export class OtherTrams {
     })
     if (n || this.far.count) this.far.instanceMatrix.needsUpdate = this.panes.instanceMatrix.needsUpdate = true
     this.far.count = this.panes.count = n
+    for (const { body, panes } of this.farBus) {
+      if (buses || body.count) body.instanceMatrix.needsUpdate = panes.instanceMatrix.needsUpdate = true
+      body.count = panes.count = buses
+    }
   }
 
   /** A detailed tram that is free, best one with the right signs already. */
   private fetch(i: number, line: number) {
-    const free = this.pool.filter(p => p.used < 0)
+    const bus = !!this.index.lines[line].bus, free = this.pool.filter(p => p.used < 0 && p.bus === bus)
     let p = free.find(p => p.line === line) ?? (this.pool.length >= 6 ? free[0] : undefined)
     if (!p) {
-      this.pool.push(p = { tram: new Tram(), line: -1, used: -1 })
+      this.pool.push(p = { tram: bus ? new Bus() : new Tram(), bus, line: -1, used: -1 })
       this.root.add(p.tram.root)
     }
     if (p.line !== line) p.tram.setLine(this.index.lines[line].line, this.index.lines[line].headsign)

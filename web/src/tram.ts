@@ -26,6 +26,7 @@ export interface Vehicle {
   /** Where the eyes are, and which way they look at first. */
   readonly views: Record<'cab' | 'seat', { section: number; eye: [number, number, number]; look: readonly [yaw: number, pitch: number] }>
   setLine(line: string, destination: string): void
+  setDriver(n: number): void
   place(track: Track, s: number): void
 }
 

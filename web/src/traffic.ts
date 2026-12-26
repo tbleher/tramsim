@@ -10,7 +10,7 @@ export const lengthOf = (data: { bus?: boolean }) => data.bus ? BUS_LENGTH : TRA
 export const SIGHT = 650            // m; the haze hides everything further away
 const TICK = 2                      // s between the moments that are compared
 const GAP = 5                       // m kept free before and behind a tram
-const WIDTH = 2.3                   // m; tracks closer than this cannot be used by two trams at once
+const WIDTH = 2.3, WIDE = 2.45       // m; tracks closer than this cannot be used by two trams at once; with a bus
 const NEAR = 300                    // m; closer than this no two trams may touch
 const SHIFTS = [0, ...Array.from({ length: 15 }, (_, i) => [10 * (i + 1), -10 * (i + 1)]).flat()]
 const LAYOVER = 25 * 60             // s; a tram that would wait longer for its next trip goes elsewhere
@@ -40,26 +40,29 @@ export function whereabouts(run: Run, start: number, clock: number, since = star
 /** Points along the middle of a vehicle, as offsets from its centre. */
 const body = (length: number) => Array.from({ length: Math.ceil((length + 2 * GAP) / 2) + 1 }, (_, i) => i * 2 - (length + 2 * GAP) / 2)
 const TRAM = body(TRAM_LENGTH), BUS = body(BUS_LENGTH)
+const REACH = TRAM_LENGTH + 2 * GAP + WIDE
 
 /** Track points at every metre, for speed. */
 class Rail {
   readonly x: Float64Array; readonly y: Float64Array
-  constructor(track: Track) {
+  readonly bus: boolean
+  constructor(track: Track, bus = false) {
+    this.bus = bus
     const n = Math.ceil(track.length) + 81
     this.x = new Float64Array(n); this.y = new Float64Array(n)
     for (let i = 0; i < n; i++) { const p = track.point(i - 40); this.x[i] = p.x; this.y[i] = p.y }
   }
   index(s: number) { return Math.max(0, Math.min(this.x.length - 1, Math.round(s + 40))) }
 }
-/** Do two trams touch? bus: the second one is a bus. */
-export function touching(a: Rail, sa: number, b: Rail, sb: number, bus = false): boolean {
-  const ia = a.index(sa), ib = b.index(sb), reach = TRAM_LENGTH + 2 * GAP + WIDTH
-  if (Math.abs(a.x[ia] - b.x[ib]) > reach || Math.abs(a.y[ia] - b.y[ib]) > reach) return false
-  for (const u of TRAM) {
+/** Do two vehicles touch? */
+export function touching(a: Rail, sa: number, b: Rail, sb: number): boolean {
+  const ia = a.index(sa), ib = b.index(sb), width = a.bus || b.bus ? WIDE * WIDE : WIDTH * WIDTH
+  if (Math.abs(a.x[ia] - b.x[ib]) > REACH || Math.abs(a.y[ia] - b.y[ib]) > REACH) return false
+  for (const u of a.bus ? BUS : TRAM) {
     const i = a.index(sa + u), x = a.x[i], y = a.y[i]
-    for (const v of bus ? BUS : TRAM) {
+    for (const v of b.bus ? BUS : TRAM) {
       const j = b.index(sb + v), dx = x - b.x[j], dy = y - b.y[j]
-      if (dx * dx + dy * dy < WIDTH * WIDTH) return true
+      if (dx * dx + dy * dy < width) return true
     }
   }
   return false
@@ -67,9 +70,8 @@ export function touching(a: Rail, sa: number, b: Rail, sb: number, bus = false):
 export { Rail }
 
 export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: number): Traffic {
-  const rails = files.map(f => new Rail(new Track(f.data.path)))
+  const rails = files.map(f => new Rail(new Track(f.data.path), f.data.bus))
   const ticks = Math.floor(ride.duration / TICK) + 1, own = Float64Array.from({ length: ticks }, (_, i) => ride.at(i * TICK).s)
-  const bus = !!ride.data.bus
   const punctual: Traffic['punctual'] = {}, shifts: Traffic['shifts'] = []
   const runs: Run[] = [], known = new Map<string, number>()
   const lists = files.map(({ table }) => tripsAround(table, day).map(t => [t.start, table.profiles.indexOf(t.times)] as const))
@@ -99,11 +101,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   }
 
   const wanted: { departure: number; run: number; start: number; nearest: number }[] = []
-  files.forEach(({ data, table }, line) => {
-    if (data.bus) {                                    // other buses are not shown yet, but the displays need their delays
-      if (bus) for (const profile of new Set(lists[line].map(l => l[1]))) runOf(line, profile)
-      return
-    }
+  files.forEach(({ table }, line) => {
     for (const [departure, profile] of lists[line]) {
       const start = departure - (ride.data.stops[0].dep - ride.start)              // trams wait before they leave
       if (start > ride.start + ride.duration + 200 || start + table.profiles[profile].at(-1)! + 400 < ride.start) continue
@@ -119,7 +117,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   let dropped = 0, shifted = 0
   for (const w of wanted) {
     const run = runs[w.run], rail = rails[run.line]
-    const fits = (seen: [number, number, number][], strict: boolean) => seen.every(([k, s, d]) => !touching(rail, s, rails[mine], own[k], bus)
+    const fits = (seen: [number, number, number][], strict: boolean) => seen.every(([k, s, d]) => !touching(rail, s, rails[mine], own[k])
       && (!strict && d > NEAR || taken[k].every(o => !touching(rail, s, rails[o.line], o.s))))
     let done = false
     for (const strict of [true, false]) {
@@ -143,7 +141,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   // trip: here the one that came last, so that no two have to stand at the same place.
   const wait = ride.data.stops[0].dep - ride.start, end = (k: number, start: number) => start + (runs[k].s.length - 1) * STEP
   files.forEach(({ data }, line) => {
-    if (data.bus) return
+    if (data.bus) return                                // buses do not turn round yet
     const from = follows(files, line)
     if (from < 0) return
     const s = data.stops[0].s, i = rails[line].index(s), me = rails[mine]
@@ -164,7 +162,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
       let since = start
       const stands: number[] = []
       for (let k = Math.min(ticks - 1, Math.floor((start - ride.start) / TICK)); k >= 0 && ride.start + k * TICK >= came; k--) {
-        if (touching(rails[line], s, me, own[k], bus) || taken[k].some(o => touching(rails[line], s, rails[o.line], o.s))) break
+        if (touching(rails[line], s, me, own[k]) || taken[k].some(o => touching(rails[line], s, rails[o.line], o.s))) break
         since = ride.start + k * TICK
         stands.push(k)
       }
@@ -206,7 +204,7 @@ function passes(ride: Ride, rails: Rail[], mine: number, runs: Run[], trams: Oth
     for (const o of trams) {
       const run = runs[o.run], at = spans[run.line]
       if (Number.isNaN(at)) continue
-      const reach = half + TRAM_LENGTH / 2, from = run.s.findIndex(s => s > at - reach)
+      const reach = half + lengthOf(rails[run.line]) / 2, from = run.s.findIndex(s => s > at - reach)
       let to = from < 0 ? -1 : run.s.findIndex(s => s > at + reach)
       if (from < 0) continue
       if (to < 0) to = run.s.length

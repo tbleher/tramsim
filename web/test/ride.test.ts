@@ -192,6 +192,7 @@ test('every departure of the week can be driven', { skip: real }, () => {
     const seen = new Set<number[]>()
     for (let day = 0; day < 8; day++) {
       const list = trips(table, day)
+      if (l.bus && !list.length) continue             // some buses do not run at weekends
       const night = l.line.startsWith('N'), some = night ? 2 : 5
       assert.ok(list.length > (night ? 2 : 20), `${l.file}: only ${list.length} trips on day ${day}`)
       assert.equal(nextTrip(list, 3, departure(list[some], 3) - 1), some)
@@ -290,9 +291,11 @@ test('traffic lights always let the tram pass and never jump', { skip: real }, (
 test('other trams keep clear of ours and the lights know them', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), read = (f: string) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
   const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
-  const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path)))
+  const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path), f.data.bus))
+  const ofBus = (line: string, k: number) => index.lines.findIndex((l: { line: string }) => l.line === line) + k
   let trams = 0, dropped = 0
-  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7], [34, 17, 0], [35, 8, 4], [34, 12, 6]]) {
+  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7],
+    [ofBus('100', 0), 17, 0], [ofBus('100', 1), 8, 4], [ofBus('54', 0), 12, 6], [ofBus('53', 0), 8, 1], [ofBus('62', 1), 17, 2], [ofBus('51', 1), 7.5, 3]]) {
     const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
     const r = new Ride(withTrip(files[mine].data, trip)), len = lengthOf(r.data), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
     trams += plan.trams.length; dropped += plan.dropped
@@ -315,7 +318,7 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
         const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
         assert.ok(!(Math.abs(q - before[i]) > 14.5), `${where}: tram ${i} jumps at ${t}`)
         before[i] = q
-        assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s, r.data.bus), `${where}: tram ${i} touches ours at ${t} s`)
+        assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)
       })
       lights.forEach((l, i) => { if (s + len / 2 > l.s + .1 && s - len / 2 < l.end - .1) assert.equal(lp.at(i, t).tram, 'go', `${where}: signal ${i} at ${t}`) })
     }

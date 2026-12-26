@@ -42,7 +42,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  bus 100 (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+  14 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -86,7 +86,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
     Frame times in the woods of line 25: summer as before (27 ms), winter faster (about 23 ms).
   - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
 - Other trams: `planTraffic()` in `web/src/traffic.ts` plans them before the ride in a worker (`traffic-worker.ts`, loads
-  all lines once, about 0.9 MB compressed, plans in about 1 s). They follow the timetable; a tram that would touch ours
+  all lines once, about 2.6 MB compressed with the buses, plans in 1 to 2 s). They follow the timetable; a tram that would touch ours
   or another one runs up to 150 s earlier or later for the whole ride, or is left out if nothing fits. Nobody reacts
   during the ride, so positions stay a pure function of time and skipping works. Our own tram is never changed.
   - `web/src/others.ts` draws them: full model within 110 m, instanced boxes up to 650 m. All `Tram`s share geometry.
@@ -103,18 +103,27 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses, a trial with line 100 (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`). Not published yet.
+- Buses: lines 50 to 64 and 100 (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`). Not published yet.
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
-  - Road bridges carry the bus (`Bridges.road()`), its tunnels are opened up like those of the trams (`dug`), trenches of
-    pedestrian underpasses across the road are filled.
+  - Where no OSM route has the length and course of the MVG shape, `match_roads()` takes the shape itself (it lies on OSM's
+    roads) and the tags of the road below it.
+  - Road bridges carry the bus (`Bridges.road()`). `_bus_decks()` builds one deck from ramp to ramp where there was none
+    (above the tram) or several uneven ones. Its tunnels are opened up like those of the trams (`dug`); trams and buses above
+    them run on the lid, which also covers the ramp where a bus crosses there. Trenches of pedestrian underpasses across
+    the road are filled.
+  - DGM1 includes railway bridges above roads and old building pits: `_even_road()` levels steep humps and hollows of the bus
+    lanes and lets the road dip below low bridges.
+  - If the MVG shape would need more than 75 km/h between stops (line 50), the usual OSM route is taken.
+  - Never buffer the union of all bus lanes at once, it takes many minutes: `widened()`.
   - `road_marks()` adds kerbs, lane lines, stop lines and the asphalt the bus needs, only within 120 m of a bus line (ground
     kinds `kerb`, `dashes`, `marking`).
   - `web/src/bus.ts`: 18 m articulated bus, a general type in code, no emblem. `web/src/trail.ts`: only the front axle follows
     the lane, the others are pulled; a pure function of the distance. `Vehicle` in `tram.ts` is what tram and bus share.
-  - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops, no other buses,
-    and tram rides show neither buses nor their departures.
+  - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
+  - Other buses are planned together with the trams (`traffic.ts`: `Rail.bus` sets length and width) and seen from both;
+    `others.ts` draws them, simple ones beyond 110 m. Displays list them.
 - Departure displays (`web/src/departures.ts` plans, `displays.ts` draws): next three departures of all lines at a
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
@@ -154,6 +163,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Seasons can be chosen: light, trees and grass.
 - 2026-12-26: Shop names are always on; the button "Läden" is gone.
 - 2026-12-26: Bus 100 as a local trial (36 rides in all), with lane markings along its route.
+- 2026-12-26: Other buses on the road, and bus lines 50 to 64 (62 rides in all, 2976 chunks,
+  103.2 MB; not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

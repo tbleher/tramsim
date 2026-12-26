@@ -228,22 +228,35 @@ function wheels() {
   return k.mesh(matt)
 }
 
+const trails = new WeakMap<Track, Trail>()
+const trailOf = (t: Track) => { let v = trails.get(t); if (!v) trails.set(t, v = new Trail(t)); return v }
+let parts: { sections: THREE.Group[]; wheels: THREE.Mesh } | undefined
+
+/** Where the two sections of a bus with its middle at s belong. */
+export function placeSections(sections: THREE.Object3D[], track: Track, s: number) {
+  const { front, middle, rear } = trailOf(track).axles(s, BUS_LENGTH), k = -HITCH / WHEELBASE
+  aim(sections[0], middle, front)
+  aim(sections[1], rear, { x: middle.x + (front.x - middle.x) * k, y: middle.y + (front.y - middle.y) * k, z: middle.z + (front.z - middle.z) * k }, true)
+  return { front, middle }
+}
+
 export class Bus implements Vehicle {
   readonly root = new THREE.Group()
-  readonly sections = [front(), rear()]
+  readonly sections: THREE.Group[]
   readonly driver = new THREE.Mesh(driverGeometry(0, true), interiorFront)
   readonly nose: [number, number] = [.8, -NOSE - .15]
   readonly views = {
     cab: { section: 0, eye: [-.62, 2.02, -1.62] as [number, number, number], look: [.04, -.2] as const },
     seat: { section: 0, eye: [W - .34, 1.92, 4.7] as [number, number, number], look: [-.6, -.07] as const },
   }
-  private steered = wheels()
+  private steered: THREE.Mesh
   private signs: THREE.Mesh[] = []
-  private trail?: Trail
-  private on?: Track
 
   constructor() {
-    const middle = wheels(), back = wheels()
+    parts ??= { sections: [front(), rear()], wheels: wheels() }        // all buses share their shapes
+    this.sections = parts.sections.map(s => s.clone())
+    const [steered, middle, back] = [0, 1, 2].map(() => parts!.wheels.clone())
+    this.steered = steered
     middle.position.z = WHEELBASE
     this.driver.position.set(-.62, -.22, .9)
     this.driver.castShadow = true
@@ -274,16 +287,25 @@ export class Bus implements Vehicle {
 
   /** Put the middle of the bus at s. */
   place(track: Track, s: number) {
-    if (this.on !== track) { this.trail = new Trail(track); this.on = track }
-    const { front, middle, rear } = this.trail!.axles(s, BUS_LENGTH)
-    aim(this.sections[0], middle, front)
-    const k = -HITCH / WHEELBASE
-    aim(this.sections[1], rear, { x: middle.x + (front.x - middle.x) * k, y: middle.y + (front.y - middle.y) * k, z: middle.z + (front.z - middle.z) * k }, true)
+    const { front, middle } = placeSections(this.sections, track, s)
     // the front wheels point along the lane
     const p = track.point(s + BUS_LENGTH / 2 - NOSE + .8), body = Math.atan2(front.y - middle.y, front.x - middle.x)
     const a = Math.atan2(p.y - front.y, p.x - front.x) - body
     this.steered.rotation.y = Math.max(-.8, Math.min(.8, Math.atan2(Math.sin(a), Math.cos(a))))
   }
+}
+
+/** The two sections for the distance: coloured bands, and the windows on their own because they shine at night. */
+export function simpleBus() {
+  return [[-NOSE, JOINT], [-DRAWBAR, TAIL]].map(([from, to]) => {
+    const body = new Kit(), l = to - from, z = (from + to) / 2
+    body.box(C.dark, 2 * W - .3, .4, l - .6, 0, .35, z)
+    body.box(C.blue, 2 * W, SILL - SKIRT - .1, l, 0, (SILL + SKIRT) / 2 + .05, z)
+    body.box(C.band, 2 * W - .04, HEAD - SILL, l, 0, (HEAD + SILL) / 2, z)
+    body.box(C.blue, 2 * W, TOP - HEAD, l, 0, (TOP + HEAD) / 2, z)
+    body.box(C.roof, 2 * W - .2, .06, l - .2, 0, TOP + .02, z)
+    return { body: body.mesh(matt).geometry, panes: new THREE.BoxGeometry(2 * W + .02, HEAD - SILL - .2, l - .9).translate(0, (HEAD + SILL) / 2, z) }
+  })
 }
 
 type Spot = { x: number; y: number; z: number }
