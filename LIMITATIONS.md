@@ -4,8 +4,10 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 
 ## Trams and timetable
 
-- **No turning loops (Wendeschleifen).** The track data ends at the last stop, so trams appear there shortly before
-  departure and vanish after arrival. Idea: take the loops from the tram tracks in OpenStreetMap and drive through them.
+- **Two ends without a turning loop**: line 14 at Willibaldplatz and line 16 at Effnerplatz. No loop is mapped within
+  reach (the timetable follows a building site there), so trams still appear and vanish at these stops.
+- **Which tram takes which trip is guessed** at the ends of the lines: the one that arrived last leaves next. A tram that
+  finds the place taken, or would wait more than 25 minutes, vanishes after arriving.
 - **Only trips along the full, usual route.** Short runs and diversions are left out, both from the departures on offer
   and from the other trams. This matters most on line 25, where many trips turn back at Großhesseloher Brücke.
   The departure displays do not list them either.

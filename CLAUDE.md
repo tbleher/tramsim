@@ -86,6 +86,11 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Resolution (`web/src/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
+- Turning loops: `Rails` and `add_loops()` search the way from each last stop to the first stop of the opposite direction
+  in the tram tracks of OSM and append it to the path (`turn` in `line_*.json` is its end; `s` of the stops counts from
+  the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
+  Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
+  (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
 - Departure displays (`web/src/departures.ts` plans, `displays.ts` draws): next three departures of all lines at a
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
@@ -119,5 +124,6 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Shadows reach as far as the view.
 - 2026-12-26: The resolution recovers after slow moments.
 - 2026-12-26: Departure displays at all platforms near the ridden line.
+- 2026-12-26: Trams drive through the turning loops and wait there for their next trip.
 
 Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.

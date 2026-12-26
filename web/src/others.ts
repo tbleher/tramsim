@@ -66,7 +66,7 @@ export class OtherTrams {
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
     let n = 0
     trams.forEach((o, i) => {
-      const run = runs[o.run], at = whereabouts(run, o.start, clock), shown = this.pool.find(p => p.used === i)
+      const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
       const d = p ? Math.hypot(p.x - here.x, p.y - here.y) : Infinity
       if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run.line)).tram.place(track, at)

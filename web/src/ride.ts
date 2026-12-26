@@ -7,6 +7,7 @@ export interface LineData {
   line: string; color: string; headsign: string; step: number
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
+  turn?: number             // end of the turning loop: the first stop of the opposite direction, m along the path
   lights?: TrafficLight[]
 }
 export interface State {
@@ -14,12 +15,15 @@ export interface State {
   v: number                 // m/s
   stop: number              // stop being served, or the next one while moving
   standing: boolean
+  turning: boolean          // past the last stop, in the turning loop or at its end
   done: boolean
 }
 
 const ACCEL = 1.0, BRAKE = 1.1, V_MAX = 50 / 3.6, LATERAL = 0.9, V_MIN = 2.5
 const DWELL = 20            // planned time with open doors, s
 const MIN_DWELL = 12        // when late
+const V_LOOP = 5            // m/s on average in a turning loop
+const AFTER_LOOP = 5        // s the ride goes on after the loop
 
 interface Leg { t0: number; t1: number; s0: number; times: Float64Array; v: Float64Array; ds: number }
 
@@ -72,7 +76,9 @@ export class Ride extends Track {
       this.arrivals.push(leg.t1)
       this.departures.push(Math.max(leg.t1 + MIN_DWELL, stops[i].dep - this.start))
     }
-    this.duration = this.departures[stops.length - 1]
+    const end = stops[stops.length - 1].s, empty = this.departures[stops.length - 1]      // when all have got off
+    if (data.turn) this.legs.push(this.plan(end, data.turn, empty, (data.turn - end) / V_LOOP + 5))
+    this.duration = data.turn ? this.legs[this.legs.length - 1].t1 + AFTER_LOOP : empty
   }
 
   /** Speed profile between two stops; cruises just fast enough to be on time. */
@@ -110,15 +116,18 @@ export class Ride extends Track {
   at(t: number): State {
     const last = this.data.stops.length - 1
     for (let i = 0; i <= last; i++) {
-      if (t < this.departures[i] || i === last)
-        return { s: this.data.stops[i].s, v: 0, stop: i, standing: true, done: i === last && t >= this.duration }
-      const leg = this.legs[i]
-      if (t >= leg.t1) continue
+      const leg: Leg | undefined = this.legs[i], turning = i === last
+      if (t < this.departures[i] || !leg)
+        return { s: this.data.stops[i].s, v: 0, stop: i, standing: true, turning: false, done: turning && t >= this.duration }
+      if (t >= leg.t1) {
+        if (!turning) continue
+        return { s: this.data.turn!, v: 0, stop: i, standing: true, turning, done: t >= this.duration }
+      }
       const q = t - leg.t0
       let lo = 0, hi = leg.times.length - 1
       while (hi - lo > 1) { const m = (lo + hi) >> 1; if (leg.times[m] <= q) lo = m; else hi = m }
       const dt = leg.times[hi] - leg.times[lo], a = (leg.v[hi] - leg.v[lo]) / dt, u = q - leg.times[lo]
-      return { s: leg.s0 + lo * leg.ds + leg.v[lo] * u + a * u * u / 2, v: leg.v[lo] + a * u, stop: i + 1, standing: false, done: false }
+      return { s: leg.s0 + lo * leg.ds + leg.v[lo] * u + a * u * u / 2, v: leg.v[lo] + a * u, stop: turning ? i : i + 1, standing: false, turning, done: false }
     }
     throw new Error('unreachable')
   }

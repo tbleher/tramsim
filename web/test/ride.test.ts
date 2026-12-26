@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
-import { planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
+import { follows, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { departure, isHoliday, munichNow, nextTrip, trips, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
@@ -195,6 +195,21 @@ test('nothing stands in the way of the tram', { skip: real }, () => {
   }
   assert.deepEqual([...hits].slice(0, 20), [])
 })
+test('trams drive through the turning loops to the next departure', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
+  const files = index.lines.map((l: { file: string }) => ({ data: JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')) }))
+  const without: string[] = []
+  files.forEach(({ data }: { data: LineData }, i: number) => {
+    const last = data.stops[data.stops.length - 1], r = new Ride(data), end = r.at(r.duration)
+    if (data.turn) {
+      assert.ok(data.turn > last.s && data.turn - last.s < 700, `${index.lines[i].file}: loop of ${data.turn - last.s} m`)
+      assert.ok(end.done && end.turning && Math.abs(end.s - data.turn) < .01)
+      assert.ok(r.at(r.departures[data.stops.length - 1] + 1).v > 0, 'leaves the last stop')
+    }
+    if (follows(files, i) < 0) without.push(`${data.line} ${data.stops[0].name}`)
+  })
+  assert.deepEqual(without, ['14 Willibaldplatz', '16 Effnerplatz'])       // no loop mapped within reach
+})
 test('traffic lights always let the tram pass and never jump', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), LEN = 33.4
   const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
@@ -244,7 +259,7 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
     for (let t = 0; t < r.duration; t++) {
       const s = r.at(t).s
       plan.trams.forEach((o, i) => {
-        const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t)
+        const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
         assert.ok(!(Math.abs(q - before[i]) > 14.5), `${where}: tram ${i} jumps at ${t}`)
         before[i] = q
         assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)

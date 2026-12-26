@@ -18,7 +18,7 @@ Downloads are cached in raw/. Output goes to web/public/data/:
 Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
 z = height. The client maps them to three.js as (x, z, -y).
 """
-import argparse, collections, concurrent.futures as cf, csv, datetime, functools, gzip, hashlib, io, json, math
+import argparse, collections, concurrent.futures as cf, csv, datetime, functools, heapq, gzip, hashlib, io, json, math
 import pickle, random, shutil, struct, sys, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from xml.etree.ElementTree import iterparse
@@ -285,7 +285,7 @@ def curve(pts, before=None, after=None, step=1.0):
     p = [np.array(q, float) for i, q in enumerate(pts) if i == 0 or math.dist(q, pts[i - 1]) > .05]
     if len(p) < 2:
         return LineString(pts)
-    p = [np.array(before, float) if before else 2 * p[0] - p[1], *p, np.array(after, float) if after else 2 * p[-1] - p[-2]]
+    p = [np.array(before, float) if before is not None else 2 * p[0] - p[1], *p, np.array(after, float) if after is not None else 2 * p[-1] - p[-2]]
     out = [p[1]]
     for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
         t0 = 0.0
@@ -394,6 +394,131 @@ def make_path(trip, relations, start, end, others):
     if any(q <= p for p, q in zip(s, s[1:])):
         sys.exit("Stops are not in order along the track")
     return {"xy": xy, "stops": stops, "s": s}
+
+
+# ---------------------------------------------------------------- turning loops
+
+LOOP_MAX = 700       # longest way from the last stop to the first one of the opposite direction, m
+OVERLAP = 50         # each path also covers this much track before its first stop and after the end, m
+
+
+class Rails:
+    """The tram tracks of the city as a graph, to find the way through a turning loop."""
+
+    def __init__(self):
+        key = lambda p: tuple(round(v, 1) for v in TO_UTM.transform(p["lon"], p["lat"]))
+        self.next = collections.defaultdict(list)            # node: [(node, against the usual direction)]
+        for w in overpass(f'[out:json][timeout:60];way({CITY})["railway"="tram"];out geom;', "rails"):
+            p, oneway = [key(q) for q in w["geometry"]], w["tags"].get("oneway")
+            for a, b in zip(p, p[1:]):
+                if a != b:
+                    self.next[a].append((b, oneway == "-1"))
+                    self.next[b].append((a, oneway == "yes"))
+        self.edges = [(a, b) for a in self.next for b, _ in self.next[a]]
+        self.a, b = np.array([e[0] for e in self.edges]), np.array([e[1] for e in self.edges])
+        self.length = np.hypot(*(b - self.a).T)
+        self.unit = (b - self.a) / self.length[:, None]
+
+    def edge(self, p, heading):
+        """The piece of track at a point that leads this way."""
+        t = np.clip(((p - self.a) * self.unit).sum(1), 0, self.length)
+        d = np.hypot(*(self.a + self.unit * t[:, None] - p).T)
+        d[self.unit @ heading < .8] = np.inf
+        return self.edges[int(np.argmin(d))] if d.min() < 4 else None
+
+    def way(self, start, end):
+        """Nodes between two pieces of track on the shortest way a tram can take: no sharp bends, no reversing."""
+        queue, before = [(0, start, None)], {}
+        while queue:
+            cost, e, prev = heapq.heappop(queue)
+            if e in before or cost > 2 * LOOP_MAX:
+                continue
+            before[e] = prev
+            if e == end and prev:
+                nodes, e = [], prev
+                while e:
+                    nodes.append(e[1])
+                    e = before[e]
+                return nodes[::-1]
+            a, b = e
+            u = np.subtract(b, a) / math.dist(a, b)
+            for c, wrong in self.next[b]:
+                step = math.dist(b, c)
+                if u @ np.subtract(c, b) / step > .6:
+                    heapq.heappush(queue, (cost + step * (5 if wrong else 1), (b, c), e))
+        return None
+
+
+def add_loops(paths):
+    """Lead every path on through the turning loop to the first stop of the opposite direction.
+
+    Sets p["turn"], the place along the path where the tram waits for its next trip, if there is a loop to drive through.
+    Where a ride already ends at that place, only the track before and after it is added."""
+    rails, by = Rails(), {(line, d): p for line, d, _, p in paths}
+    line_of = {k: LineString(p["xy"]) for k, p in by.items()}
+    stops_of = {k: p["s"] for k, p in by.items()}           # by and paths change below
+    at = lambda l, s: np.array(l.interpolate(min(l.length, max(0, s))).coords[0])
+
+    def link(k, o):
+        """From the last stop of k to the first of o: (points in between, length), None without a way."""
+        a, b, s, t = line_of[k], line_of[o], stops_of[k][-1], stops_of[o][0]
+        p, q = at(a, s), at(b, t)
+        h, g = p - at(a, s - 6), at(b, t + 6) - q
+        h, g = h / np.hypot(*h), g / np.hypot(*g)
+        if math.dist(p, q) < 15 and h @ g > .9:
+            return ([], max(0.0, float((q - p) @ h)))
+        start, end = rails.edge(p, h), rails.edge(q, g)
+        nodes = start and end and rails.way(start, end)
+        if not nodes:
+            return None
+        l = curve([p, *(n for n in nodes if math.dist(n, p) > 1 and math.dist(n, q) > 1), q], at(a, s - 6), at(b, t + 6))
+        return (list(l.coords)[1:-1], l.length) if l.length < LOOP_MAX else None
+
+    links = {k: link(k, o) for k in by if (o := (k[0], "1" if k[1] == "0" else "0")) in by}
+    part = lambda l, a, b: list(shapely.ops.substring(l, max(0, a), min(l.length, b)).coords) if b - a > .1 else []
+    for k, p in by.items():
+        o = (k[0], "1" if k[1] == "0" else "0")
+        s, l = stops_of[k], line_of[k]
+        if o not in by:
+            continue
+        other, sr = line_of[o], stops_of[o]
+        # arriving from the opposite direction
+        if links[o]:
+            pts, length = links[o]
+            stop = sr[-1] if pts or length > 1.5 else min(sr[-1], other.project(Point(at(l, s[0]))) - 1)
+            before = LineString(part(other, stop - OVERLAP, stop) + pts + [at(l, s[0])])
+            before = part(before, before.length - OVERLAP, before.length)[:-1]
+        else:
+            before = part(l, 0, s[0])[:-1]
+        middle = part(l, s[0], s[-1])
+        turn = None
+        if links[k]:
+            pts, length = links[k]
+            drive = bool(pts) or length > 1.5
+            go = sr[0] if drive else max(sr[0], other.project(Point(at(l, s[-1]))) + 1)
+            after = pts + part(other, go, go + OVERLAP)
+            turn = length if drive else None
+        else:
+            after = part(l, s[-1], l.length)[1:]
+        lead = LineString(before + middle[:1]).length if before else 0
+        full = LineString(before + middle + after)
+        n = int(full.length // TRACK_STEP)
+        xy = np.array([full.interpolate(i * TRACK_STEP).coords[0] for i in range(n + 1)])
+        # the pieces meet within centimetres: take out the kinks
+        soft, d = gauss(xy, 1.5), np.arange(n + 1) * TRACK_STEP
+        ends = [lead, lead + s[-1] - s[0]] + ([lead + s[-1] - s[0] + turn] if turn else [])
+        w = np.clip(2 - np.min([np.abs(d - e) for e in ends], axis=0) / 10, 0, 1)[:, None]
+        w[:3] = w[-3:] = 0
+        xy = xy * (1 - w) + soft * w
+        smooth = LineString(xy)
+
+        def place(v, q):                                     # near v only: a loop can come past a stop again
+            piece = shapely.ops.substring(smooth, max(0, v - 8), min(smooth.length, v + 8))
+            return max(0, v - 8) + piece.project(Point(q))
+        p["turn"] = place(ends[-1], at(other, sr[0])) if turn else None
+        p["s"], p["xy"] = [place(lead + v - s[0], at(l, v)) for v in s], xy
+        name = p["stops"][-1]["name"]
+        log(f"line {k[0]} direction {k[1]}, {name}: " + (f"turns, {turn:.0f} m" if turn else "ends where the next ride starts" if links[k] else "NO turning loop"))
 
 
 # ---------------------------------------------------------------- terrain
@@ -1155,6 +1280,8 @@ def main():
                 own = [x for x in relations if x["tags"].get("ref") == line]
                 paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)), relations)))
 
+    add_loops(paths)
+
     corridor = unary_union([LineString(p["xy"]).buffer(args.radius) for *_, p in paths])
     x0, y0, x1, y1 = corridor.bounds
     # origin on the chunk grid, near the middle, so that coordinates stay small
@@ -1266,7 +1393,7 @@ def main():
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
     rails_all = unary_union([l for l, _ in osm["tram"]])
     shapely.prepare(rails_all)
-    lights = [tram_signals(p["xy"], p["s"], nodes, cars, rails_all, wall_tree, surface, covered) for *_, p in paths]
+    lights = [tram_signals(p["xy"], p["s"] + [p["turn"]] * bool(p.get("turn")), nodes, cars, rails_all, wall_tree, surface, covered) for *_, p in paths]
     log(f"traffic lights: {sum(map(len, lights))} for trams, {sum(len(l['cars']) for r in lights for l in r)} for cars, counted per ride")
     posts = np.array([q[:2] for r in lights for l in r for q in (l["at"], *l["cars"])]).reshape(-1, 2)
     signs = collections.defaultdict(list)
@@ -1353,6 +1480,7 @@ def main():
         body = {**info, "step": TRACK_STEP,
                 "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
                 "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])],
+                **({"turn": round(p["turn"], 1)} if p.get("turn") else {}),
                 "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in crossing]}
         plan = f"times_{line}_{d}.json"
         info["times"] = plan

@@ -12,12 +12,14 @@ const GAP = 5                       // m kept free before and behind a tram
 const WIDTH = 2.3                   // m; tracks closer than this cannot be used by two trams at once
 const NEAR = 300                    // m; closer than this no two trams may touch
 const SHIFTS = [0, ...Array.from({ length: 15 }, (_, i) => [10 * (i + 1), -10 * (i + 1)]).flat()]
+const LAYOVER = 25 * 60             // s; a tram that would wait longer for its next trip goes elsewhere
 export const STEP = .5              // s between samples of a run
 
 export interface LineFiles { data: LineData; table: Timetable }
 /** One way of driving a line: distance along the track every STEP seconds. */
 export interface Run { line: number; s: Float32Array }
-export interface OtherTram { run: number; start: number }           // clock time of the run's first sample
+/** start: clock time of the run's first sample; since: from when it already waits at the first stop. */
+export interface OtherTram { run: number; start: number; since?: number }
 export interface Traffic {
   runs: Run[]; trams: OtherTram[]
   passes: [from: number, to: number][][]                            // per traffic light of the ride, in ride time
@@ -27,9 +29,10 @@ export interface Traffic {
 }
 
 /** Distance along the track at a moment, or NaN if the tram is not in service. */
-export function whereabouts(run: Run, start: number, clock: number): number {
+export function whereabouts(run: Run, start: number, clock: number, since = start): number {
   const u = (clock - start) / STEP, i = Math.floor(u)
-  if (u < 0 || i + 1 >= run.s.length) return NaN
+  if (u < 0) return clock >= since ? run.s[0] : NaN
+  if (i + 1 >= run.s.length) return NaN
   return run.s[i] + (run.s[i + 1] - run.s[i]) * (u - i)
 }
 
@@ -103,7 +106,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   // those we come closest to choose first
   wanted.sort((a, b) => a.nearest - b.nearest)
   const taken: { line: number; s: number }[][] = Array.from({ length: ticks }, () => [])
-  const trams: OtherTram[] = []
+  const trams: OtherTram[] = [], placed = new Map<string, OtherTram>(), left = new Set<string>()
   let dropped = 0, shifted = 0
   for (const w of wanted) {
     const run = runs[w.run], rail = rails[run.line]
@@ -114,7 +117,9 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
       for (const shift of SHIFTS) {
         const seen = sightings(run, w.start + shift)
         if (!fits(seen, strict)) continue
-        trams.push({ run: w.run, start: w.start + shift })
+        const tram: OtherTram = { run: w.run, start: w.start + shift }
+        trams.push(tram)
+        placed.set(`${run.line} ${w.departure}`, tram)
         for (const [k, s] of seen) taken[k].push({ line: run.line, s })
         if (shift) { shifted++; shifts.push([run.line, w.departure, shift]) }
         done = true
@@ -122,9 +127,55 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
       }
       if (done) break
     }
-    if (!done) dropped++
+    if (!done) { dropped++; left.add(`${run.line} ${w.departure}`) }
   }
+
+  // Between arriving and leaving again trams wait at the first stop. The timetable does not say which tram takes which
+  // trip: here the one that came last, so that no two have to stand at the same place.
+  const wait = ride.data.stops[0].dep - ride.start, end = (k: number, start: number) => start + (runs[k].s.length - 1) * STEP
+  files.forEach(({ data, table }, line) => {
+    const from = follows(files, line)
+    if (from < 0) return
+    const s = data.stops[0].s, i = rails[line].index(s), me = rails[mine]
+    if (!own.some(q => { const j = me.index(q); return Math.hypot(rails[line].x[i] - me.x[j], rails[line].y[i] - me.y[j]) < SIGHT })) return
+    const near = (t: number) => t > ride.start - 2 * LAYOVER && t < ride.start + ride.duration + 2 * LAYOVER
+    const arrivals = files[from].table.lists[files[from].table.days[day]].flatMap(([departure, profile]) => {
+      if (!near(departure + files[from].table.profiles[profile].at(-1)!)) return []
+      const tram = placed.get(`${from} ${departure}`)
+      return [end(runOf(from, profile), tram ? tram.start : departure - wait)]
+    }).sort((a, b) => a - b)
+    let before = -Infinity
+    for (const [departure, profile] of table.lists[table.days[day]]) {
+      const key = `${line} ${departure}`, tram = placed.get(key), start = tram?.start ?? departure - wait, last = before
+      before = start
+      if (!near(start) || left.has(key) || line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue
+      const came = arrivals.filter(a => a <= start && a > last && start - a < LAYOVER).at(-1)
+      if (came === undefined) continue
+      let since = start
+      const stands: number[] = []
+      for (let k = Math.min(ticks - 1, Math.floor((start - ride.start) / TICK)); k >= 0 && ride.start + k * TICK >= came; k--) {
+        if (touching(rails[line], s, me, own[k]) || taken[k].some(o => touching(rails[line], s, rails[o.line], o.s))) break
+        since = ride.start + k * TICK
+        stands.push(k)
+      }
+      if (!stands.length) continue
+      if (since - came < TICK || since === ride.start) since = came
+      for (const k of stands) taken[k].push({ line, s })
+      if (tram) tram.since = since
+      else trams.push({ run: runOf(line, profile), start, since })
+    }
+  })
   return { runs, trams, dropped, shifted, shifts, punctual, passes: passes(ride, rails, mine, runs, trams) }
+}
+
+/** The line whose trams end where this one starts, or -1. */
+export function follows(files: LineFiles[], line: number): number {
+  const { data } = files[line], p = new Track(data.path).point(data.stops[0].s)
+  return files.findIndex(({ data: o }, i) => {
+    if (i === line || o.line !== data.line) return false
+    const q = new Track(o.path).point(o.turn ?? o.stops[o.stops.length - 1].s)
+    return Math.hypot(p.x - q.x, p.y - q.y) < 3
+  })
 }
 
 /** When other trams going our way or towards us are on the crossings of the ride. */

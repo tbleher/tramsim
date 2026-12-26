@@ -105,6 +105,7 @@ function leave() {
 function skip() {
   if (!ride) return
   const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, ride.data.stops.length - 1)
+  if (st.turning) { t = ride.duration; return }
   if (st.standing && st.stop === k) return
   t = ride.arrivals[k] - 6                              // see the last metres into the stop
   sharpness.settle()
@@ -121,10 +122,10 @@ function updateHud(r: Ride) {
   const st = r.at(t), stops = r.data.stops
   $('clock').textContent = clock(r.start + t, true)
   $('speed').textContent = `${Math.round(st.v * 3.6)} km/h`
-  const key = `${st.stop}${st.standing}${st.done}${waiting}`
+  const key = `${st.stop}${st.standing}${st.turning}${st.done}${waiting}`
   if (key === shown) return
   shown = key
-  $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done ? 'Endstation dieser Fahrt' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
+  $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done || st.standing && st.stop === stops.length - 1 ? 'Endstation dieser Fahrt' : st.turning ? 'Wendeschleife' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
   $('next').textContent = stops[st.stop].name
   $('upcoming').replaceChildren(...stops.slice(st.stop + 1, st.stop + 4).map((s, i) => {
     const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('time')
