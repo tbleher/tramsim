@@ -1,0 +1,42 @@
+# Known limitations
+
+What is missing, simplified or invented, so that it can be picked up later. Remove an entry when it is solved.
+
+## Trams and timetable
+
+- **No turning loops (Wendeschleifen).** The track data ends at the last stop, so trams appear there shortly before
+  departure and vanish after arrival. Idea: take the loops from the tram tracks in OpenStreetMap and drive through them.
+- **Only trips along the full, usual route.** Short runs and diversions are left out, both from the departures on offer
+  and from the other trams. This matters most on line 25, where many trips turn back at Großhesseloher Brücke.
+- **No night lines.**
+- **A typical week, not the calendar.** Each line uses its own regular week with the most trips, because building sites
+  change the timetable. A line can be offered on days when it does not run at present (line 29, for example). Christmas
+  and New Year use the times of an ordinary public holiday.
+- **Other trams are not exactly on time.** One that would touch another tram runs up to 150 s earlier or later for the
+  whole ride, or is left out if nothing fits. Nobody waits at junctions.
+- **Only one type of vehicle.** All trams are the blue P 3.16 with trailer; today mostly low-floor trams run.
+- **Distant trams are simple shapes** without line number, driver or pantograph (beyond 110 m).
+- **Drivers do not move**, and the uniform follows a general idea of it, not a reference.
+- Some side tracks have kinks.
+
+## Traffic lights and signs
+
+- **No pedestrian lights**, on purpose so far.
+- **Only crossings along the ridden line have lights.** Those on other lines nearby stay empty.
+- **Lights ignore trams that cross our way**; they follow our tram and others in our direction or against it.
+- **Positions are guessed.** OpenStreetMap knows where lights and street names are, not where the posts stand; switching
+  times are invented. At large squares a post may stand in an odd place.
+
+## City and light
+
+- **Buildings have no textures**, and the lit windows at night are a regular grid; the data has none.
+- **Street lamps are invented**: one every 32 m above the track, none in the side streets.
+- **The season is always that of today** (only `#date=` in the address changes it), and trees stay green in winter.
+- No weather, no cars, no pedestrians, no sound.
+
+## Technical
+
+- **Only tested in Chrome on a computer**, not in Firefox or Safari and not on phones.
+- About 50 fps on integrated graphics at 1080p, with dips to 30 in dense areas.
+- The outside camera can clip into buildings.
+- `#line=` in the address counts rides, so its meaning changes when lines are added.

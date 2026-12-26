@@ -31,6 +31,8 @@ Opening `index.html` straight from disk does not work; it has to come from a web
 Stop names are matched from their start. Each successful run replaces the previous output, so name every
 line you want. Parsed building tiles are cached, so later runs take one to two minutes.
 
+What is missing or simplified is listed in [LIMITATIONS.md](LIMITATIONS.md).
+
 ## How it works
 
 `tools/build_data.py` cuts the city into 250 m squares. Each file holds the terrain grid, buildings, rails, trees,

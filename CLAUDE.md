@@ -111,6 +111,4 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Drivers in uniform.
 - 2026-12-26: Shadows reach as far as the view.
 
-Known limits: other trams appear and vanish at the ends of their lines (no turning loops in the data); about 30 fps at 1080p on integrated graphics in dense areas; the outside camera can clip into buildings;
-some side tracks have kinks; only tested in Chrome; `#line=` in the address counts rides, so its meaning
-changes when lines are added.
+Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.
