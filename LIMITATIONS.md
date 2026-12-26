@@ -11,6 +11,7 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **Only trips along the full, usual route.** Short runs and diversions are left out, both from the departures on offer
   and from the other trams. This matters most on line 25, where many trips turn back at Großhesseloher Brücke.
   The departure displays do not list them either.
+- **No live data**: delays and cancellations are not shown. Findings and open questions are in `LIVE_MODE.md`.
 - **No night lines.**
 - **A typical week, not the calendar.** Each line uses its own regular week with the most trips, because building sites
   change the timetable. A line can be offered on days when it does not run at present (line 29, for example). Christmas

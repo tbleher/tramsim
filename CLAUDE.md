@@ -131,4 +131,6 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Trams drive through the turning loops and wait there for their next trip.
 - 2026-12-26: Names of shops, restaurants and public buildings on the facades, can be switched off.
 
+A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
+
 Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.
