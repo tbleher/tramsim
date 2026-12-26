@@ -61,6 +61,8 @@ export class Atmosphere {
     this.root.add(this.hemisphere, sun, this.sky, ...this.street)
   }
 
+  setDate(date: Date) { this.date = date; this.last = NaN }
+
   /** Lamps above the track of a ride. */
   setRide(ride: Ride) {
     this.last = NaN

@@ -10,6 +10,7 @@ import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
 import { lightAt, sunAt, windowsAt } from '../src/daylight.ts'
 import { LightPlan, type CarState } from '../src/lights.ts'
+import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/seasons.ts'
 import { Ride, Track, type LineData } from '../src/ride.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
@@ -101,6 +102,23 @@ test('the sun rises and sets when it should', () => {
     const e = -20 + h * 3, a = lightAt(e), b = lightAt(e + .1)
     assert.ok(Math.abs(a.ambient - b.ambient) < .1 && Math.abs(a.strength - b.strength) < .1 && Math.abs(a.low[0] - b.low[0]) < 5)
   }
+})
+
+test('seasons change the sun, the trees and the grass', () => {
+  assert.deepEqual(['2026-12-26', '2027-02-10', '2027-04-20', '2027-07-01', '2027-10-15', '2027-11-30'].map(d => seasonOf(new Date(d))),
+    ['winter', 'winter', 'spring', 'summer', 'autumn', 'winter'])
+  const all = Object.keys(SEASONS) as Season[], dice = Array.from({ length: 1000 }, (_, i) => i / 1000)
+  for (const s of all) {
+    assert.equal(seasonOf(dateOf(s, 2027)), s)
+    for (const c of Object.values(GREENS[s])) assert.match(c, /^#[0-9a-f]{6}$/)
+    for (const d of [...dice, 1]) assert.match(treeLook(s, d).color ?? '#000000', /^#[0-9a-f]{6}$/)
+  }
+  const up = (s: Season) => sunAt(dateOf(s, 2027), 19 * 3600).elevation > 0
+  assert.deepEqual(all.map(up), [true, true, false, false])
+  // evergreens are the same trees in all seasons, and the only green ones in winter
+  const green = dice.filter(d => !treeLook('winter', d).bare)
+  assert.ok(green.length > 50 && green.length < 200)
+  for (const d of green) assert.equal(treeLook('autumn', d).color, treeLook('winter', d).color)
 })
 
 test('the resolution follows the speed of the computer', () => {

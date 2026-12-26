@@ -49,6 +49,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/geo.ts` | Real-world position, for the Street View link |
 | `web/src/timetable.ts` | Departures for each kind of day, Munich time, public holidays |
 | `web/src/daylight.ts`, `atmosphere.ts` | Position of the sun; sky, shadows, windows and lamps by time of day |
+| `web/src/seasons.ts` | What the season changes: date for the sun, trees, grass |
 | `web/src/traffic.ts`, `traffic-worker.ts`, `others.ts` | The other trams: planning, and drawing them |
 | `web/src/driver.ts` | The driver |
 | `web/src/shopsigns.ts` | Names of shops and public buildings on the facades |

@@ -41,7 +41,8 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
   style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is
   left, have none. Offices, surgeries, and names in other scripts are left out.
 - **Street lamps are invented**: one every 32 m above the track, none in the side streets.
-- **The season is always that of today** (only `#date=` in the address changes it), and trees stay green in winter.
+- **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
+  snow. The timetable is the same in every season.
 - No weather, no cars, no pedestrians, no sound.
 
 ## Technical

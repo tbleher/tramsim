@@ -1,12 +1,13 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
 import { parseChunk, unpack, type ChunkHead, type ShopSign, type StreetSign } from './format.ts'
+import { GREENS, type Season } from './seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
   base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[] }
-  | { op: 'paint'; key: string; px: number } | { op: 'drop'; key: string }
+  | { op: 'paint'; key: string; px: number; season: Season } | { op: 'drop'; key: string }
 export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string } | { op: 'paint'; key: string; px: number; image: ImageBitmap }
 
 const GROUND: Record<string, string> = {
@@ -110,10 +111,11 @@ function parapet(q: number, p: Int16Array): Mesh {
 }
 
 let grain: OffscreenCanvas
-function paint(key: string, px: number): ImageBitmap {
+function paint(key: string, px: number, season: Season): ImageBitmap {
+  const colors = { ...GROUND, ...GREENS[season] }
   const { head, kinds, size } = grounds.get(key)!
   const canvas = new OffscreenCanvas(px, px), c = canvas.getContext('2d', { alpha: false })!
-  c.fillStyle = GROUND.pavement
+  c.fillStyle = colors.pavement
   c.fillRect(0, 0, px, px)
   c.save()
   c.scale(px / (size * 10), px / (size * 10))           // file units are decimetres
@@ -125,7 +127,7 @@ function paint(key: string, px: number): ImageBitmap {
       for (let i = 0; i < ring.length; i += 2) i ? c.lineTo(ring[i], ring[i + 1]) : c.moveTo(ring[i], ring[i + 1])
       if (!width) c.closePath()
     }
-    c.fillStyle = c.strokeStyle = GROUND[kinds[kind]]
+    c.fillStyle = c.strokeStyle = colors[kinds[kind]]
     if (width) { c.lineWidth = width; c.stroke() } else c.fill('evenodd')
   }
   c.restore()
@@ -168,7 +170,7 @@ const send = (r: Reply, t: Transferable[] = []) => (postMessage as (m: Reply, t:
 onmessage = async (e: MessageEvent<Request>) => {
   const m = e.data
   if (m.op === 'drop') grounds.delete(m.key)
-  else if (m.op === 'paint') { if (grounds.has(m.key)) { const image = paint(m.key, m.px); send({ op: 'paint', key: m.key, px: m.px, image }, [image]) } }
+  else if (m.op === 'paint') { if (grounds.has(m.key)) { const image = paint(m.key, m.px, m.season); send({ op: 'paint', key: m.key, px: m.px, image }, [image]) } }
   else try { const data = await load(m); send({ op: 'load', key: m.key, data }, buffers(data)) }
   catch (err) { send({ op: 'load', key: m.key, error: String(err) }) }
 }

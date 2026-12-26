@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
 import type { Index, ShopSign, StreetSign } from './format.ts'
+import { treeLook, type Season } from './seasons.ts'
 import { ShopSigns } from './shopsigns.ts'
 import { StreetSigns } from './streetsigns.ts'
 import type { ChunkData, Mesh, Reply, Request } from './worker.ts'
@@ -35,8 +36,12 @@ export class World {
     wire: new THREE.LineBasicMaterial({ color: '#24272b' }),
     stone: new THREE.MeshLambertMaterial({ color: '#b9ab93', side: THREE.DoubleSide }),
     tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    bare: thickened(new THREE.MeshLambertMaterial({ vertexColors: true })),
   }
-  private tree = treeGeometry()
+  private green = treeGeometry(['#4c7037', '#8bb058'], ['#4c7037', '#7da24f'])
+  private tinted = treeGeometry(['#8a8a8a', '#ffffff'], ['#8a8a8a', '#eeeeee'])     // for leaves of any colour
+  private bare = bareTree()
+  private season: Season = 'summer'
 
   constructor(private index: Index, private dir: string, private maxAnisotropy: number) {
     for (const c of index.chunks) this.known.set(`${c[0]}_${c[1]}`, c)
@@ -45,6 +50,13 @@ export class World {
       w.onmessage = (e: MessageEvent<Reply>) => this.inbox.push(e.data)
       return w
     })
+  }
+
+  /** Loaded parts of the city are fetched again, from the browser's cache. */
+  setSeason(s: Season) {
+    if (s === this.season) return
+    this.season = s
+    for (const c of [...this.chunks.values()]) this.drop(c)
   }
 
   private post(c: Chunk, m: Request) { this.workers[Math.abs(c.cx + c.cy) % 2].postMessage(m) }
@@ -75,7 +87,7 @@ export class World {
       // sharpen when close; only go back down once clearly further away
       if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
         c.asked = px
-        this.post(c, { op: 'paint', key: c.key, px })
+        this.post(c, { op: 'paint', key: c.key, px, season: this.season })
       }
     }
     if (loading >= PARALLEL) return
@@ -171,16 +183,25 @@ export class World {
       g.add(new THREE.LineSegments(w, this.mat.wire))
     }
     if (d.trees) {
-      const n = d.trees.length / 4, o = new THREE.InstancedMesh(this.tree, this.mat.tree, n)
+      const n = d.trees.length / 4, leafy: THREE.Matrix4[] = [], bare: THREE.Matrix4[] = [], colors: THREE.Color[] = [], barks: THREE.Color[] = []
       const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color()
+      const fract = (v: number) => v - Math.floor(v)
       for (let i = 0; i < n; i++) {
         const [x, y, z, h] = d.trees.subarray(4 * i, 4 * i + 4), k = Math.abs(Math.sin(x * 12.9 + z * 78.2))
         m.compose(new THREE.Vector3(x, y, z), rot.setFromAxisAngle(up, k * 6.28), new THREE.Vector3(h * (.85 + .3 * k), h, h * (.85 + .3 * k)))
-        o.setMatrixAt(i, m)
-        o.setColorAt(i, tint.setHSL(.24 + .05 * k, .1, .8 + .2 * k))
+        const look = treeLook(this.season, fract(Math.sin(x * 127.1 + z * 311.7) * 43758.5))
+        if (look.color) tint.set(look.color).multiplyScalar(.85 + .3 * k)
+        else tint.setHSL(.24 + .05 * k, .1, .8 + .2 * k)
+        ;(look.bare ? bare : leafy).push(m.clone())
+        ;(look.bare ? barks : colors).push(tint.clone())
       }
-      o.castShadow = o.receiveShadow = true
-      g.add(o)
+      for (const [shape, mat, at, tints] of [[this.season === 'summer' ? this.green : this.tinted, this.mat.tree, leafy, colors], [this.bare, this.mat.bare, bare, barks]] as const) {
+        if (!at.length) continue
+        const o = new THREE.InstancedMesh(shape, mat, at.length)
+        at.forEach((v, i) => { o.setMatrixAt(i, v); o.setColorAt(i, tints[i]) })
+        o.castShadow = o.receiveShadow = true
+        g.add(o)
+      }
     }
     c.names = d.signs
     c.shops = d.shops
@@ -219,20 +240,53 @@ function geometry(m: Mesh) {
   return g
 }
 
+/** The same shape without index and texture, coloured from bottom to top. */
+function paint(g: THREE.BufferGeometry, bottom: string, top: string) {
+  g = g.index ? g.toNonIndexed() : g
+  g.deleteAttribute('uv')
+  g.computeBoundingBox()
+  const p = g.attributes.position, { min, max } = g.boundingBox!, a = new THREE.Color(bottom), b = new THREE.Color(top), c = new THREE.Color()
+  const col = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) c.lerpColors(a, b, (p.getY(i) - min.y) / (max.y - min.y)).toArray(col, 3 * i)
+  return g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+}
 /** One tree, 1 m tall; instances scale it. */
-function treeGeometry() {
-  const paint = (g: THREE.BufferGeometry, bottom: string, top: string) => {
-    g = g.index ? g.toNonIndexed() : g
-    g.deleteAttribute('uv')
-    g.computeVertexNormals()
-    g.computeBoundingBox()
-    const p = g.attributes.position, { min, max } = g.boundingBox!, a = new THREE.Color(bottom), b = new THREE.Color(top), c = new THREE.Color()
-    const col = new Float32Array(p.count * 3)
-    for (let i = 0; i < p.count; i++) c.lerpColors(a, b, (p.getY(i) - min.y) / (max.y - min.y)).toArray(col, 3 * i)
-    return g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+function treeGeometry(crown: [string, string], second: [string, string]) {
+  const g = mergeGeometries([
+    paint(new THREE.IcosahedronGeometry(.27, 1).scale(1, 1.25, 1).translate(0, .66, 0), ...crown),
+    paint(new THREE.IcosahedronGeometry(.19, 1).translate(.13, .5, .08), ...second),
+    paint(new THREE.CylinderGeometry(.014, .022, .42, 5, 1, true).translate(0, .2, 0), '#5d4c3c', '#6d5a47')])
+  g.computeVertexNormals()
+  return g
+}
+/** The same tree in winter, with no more triangles: a stem, limbs, and twigs that fill the crown. */
+function bareTree() {
+  const parts: THREE.BufferGeometry[] = [], up = new THREE.Vector3(0, 1, 0), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+  const branch = (a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 3) => {
+    const d = b.clone().sub(a), l = d.length()
+    parts.push(paint(new THREE.ConeGeometry(r, l, sides, 1, true).translate(0, l / 2, 0)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.divideScalar(l))).translate(a.x, a.y, a.z), '#66574a', '#7d6c5d'))
   }
-  const crown = new THREE.IcosahedronGeometry(.27, 1).scale(1, 1.25, 1).translate(0, .66, 0)
-  const second = new THREE.IcosahedronGeometry(.19, 1).translate(.13, .5, .08)
-  const trunk = new THREE.CylinderGeometry(.014, .022, .42, 5, 1, true).translate(0, .2, 0)
-  return mergeGeometries([paint(crown, '#4c7037', '#8bb058'), paint(second, '#4c7037', '#7da24f'), paint(trunk, '#5d4c3c', '#6d5a47')])
+  let n = 0
+  const dice = () => { const v = Math.sin(++n * 91.7) * 43758.5; return v - Math.floor(v) }
+  branch(V(0, 0, 0), V(0, .97, 0), .022, 5)
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, h = .28 + i * .055, out = .27 - .012 * i, base = V(0, h, 0), tip = V(Math.cos(a) * out, h + .2 + .1 * dice(), Math.sin(a) * out)
+    branch(base, tip, .009)
+    for (let k = 0; k < 4; k++) {
+      const from = base.clone().lerp(tip, .35 + .18 * k), b = a + (k % 2 ? 1 : -1) * (.5 + .7 * dice()), l = .1 + .07 * dice()
+      branch(from, from.clone().add(V(Math.cos(b) * l, l * (.5 + dice()), Math.sin(b) * l)), .0045)
+    }
+  }
+  return mergeGeometries(parts)
+}
+/** Makes thin branches wider with the distance, so that they never get much narrower than a pixel and flicker. */
+function thickened(m: THREE.MeshLambertMaterial) {
+  m.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        transformed += normal * .001 * length((modelViewMatrix * instanceMatrix[3]).xyz) / length(instanceMatrix[1].xyz);
+      #endif`)
+  }
+  return m
 }

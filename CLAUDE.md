@@ -71,7 +71,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the next morning. The list of departures names the night ("Nacht auf Samstag"). The holiday rules exist twice: `holidays()` in Python and `isHoliday()` in the client.
   The times in `line_*.json` (the trip nearest noon) are only used with `#line=`.
 - Light: `web/src/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and
-  `web/src/atmosphere.ts` (sky, fog, sun, lamps). The season is that of today, whatever weekday is chosen.
+  `web/src/atmosphere.ts` (sky, fog, sun, lamps). The season is that of today or the one chosen, whatever the weekday.
   - Sun with shadows and lamps are never on together, to spare the graphics card; the switch is at sunset.
   - The sun is three's `SunLight` add-on: two shadow maps that follow the view, up to 600 m (`SHADOWS`), fading out there.
     Costs about 6 % of the frame rate compared with one map of 130 m around the tram, whose edge was visible on walls.
@@ -79,6 +79,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Windows are drawn by the wall shader (`withWindows`) in a fixed grid, only at night; the data has no windows.
   - Street lamps are invented: one every 32 m above the track; only the 8 nearest are real lights.
   - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
+  - Seasons (`web/src/seasons.ts`, pure): a fixed date for the sun, looks of the trees, colours of the green ground. Choice
+    "Jahreszeit" on the start page; not remembered. Changing it drops the loaded chunks, which come back from the cache.
+    Bare trees have no more triangles than leafy ones; `thickened()` widens distant branches against flicker.
+    Frame times in the woods of line 25: summer as before (27 ms), winter faster (about 23 ms).
   - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
 - Other trams: `planTraffic()` in `web/src/traffic.ts` plans them before the ride in a worker (`traffic-worker.ts`, loads
   all lines once, about 0.9 MB compressed, plans in about 1 s). They follow the timetable; a tram that would touch ours
@@ -134,6 +138,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Trams drive through the turning loops and wait there for their next trip.
 - 2026-12-26: Names of shops, restaurants and public buildings on the facades, can be switched off.
 - 2026-12-26: Night lines N17, N19, N20 and N27 (34 rides in all; no new chunks were needed, 59.8 MB).
+- 2026-12-26: Seasons can be chosen: light, trees and grass.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

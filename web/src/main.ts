@@ -6,6 +6,7 @@ import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
 import { OtherTrams } from './others.ts'
+import { dateOf, seasonOf, SEASONS, type Season } from './seasons.ts'
 import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
@@ -29,9 +30,10 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
-// The season is that of today; #date=2027-06-21 shows another one.
-const today = munichNow(), asked = new Date(params.get('date') ?? NaN)
-const air = new Atmosphere(scene, tram, isNaN(asked.getTime()) ? today.date : asked)
+// #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
+const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
+let season = seasonOf(natural)
+const air = new Atmosphere(scene, tram, natural)
 let fixed = Number(params.get('light')) || 0           // #light=17.5 keeps the light of 17:30, for pictures
 air.setTime(today.time)
 scene.add(air.root)
@@ -76,6 +78,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
     lights = new TrafficLights(ride)
     scene.add(signs, lights.root)
     air.setRide(ride)
+    world.setSeason(season)
     displays.set([])
     others.start(i, trip, day)
     boarded = performance.now()
@@ -360,6 +363,15 @@ async function init() {
   day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))
   day.value = String(now.day)
   day.onchange = () => refresh.forEach(f => f())
+  const seasons = $<HTMLSelectElement>('season')
+  seasons.append(new Option(`Heute (${SEASONS[season].name})`, ''), ...Object.entries(SEASONS).map(([k, s]) => new Option(s.name, k)))
+  seasons.value = ''                                     // browsers keep the last choice when a page is reloaded
+  seasons.onchange = () => {
+    const chosen = seasons.value as Season | ''
+    season = chosen || seasonOf(natural)
+    air.setDate(chosen ? dateOf(chosen, natural.getUTCFullYear()) : natural)
+    air.setTime(fixed ? fixed * 3600 : today.time)      // the sky behind the start page
+  }
   chooseLine(names[0])
   const direct = Number(params.get('line') ?? NaN)
   if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
