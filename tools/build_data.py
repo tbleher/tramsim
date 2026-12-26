@@ -47,6 +47,7 @@ GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
 DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
+BUS_LINES = ["100"]                    # a trial, see "bus lanes" below
 TRACK_STEP = 2.5     # spacing of track points in m
 RUNOUT = 150         # track kept beyond the first and last stop in m
 TO_UTM = Transformer.from_crs(4326, 25832, always_xy=True)
@@ -138,10 +139,10 @@ def load_gtfs(lines):
     z = zipfile.ZipFile(download(GTFS_URL, RAW / "gtfs/mvg.zip"))
     rows = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
     routes = {r["route_id"]: r for r in rows("routes.txt")
-              if r["route_type"] in ("0", "900") and r["route_short_name"] in lines}
+              if r["route_type"] in (("700",) if r["route_short_name"] in BUS_LINES else ("0", "900")) and r["route_short_name"] in lines}
     missing = set(lines) - {r["route_short_name"] for r in routes.values()}
     if missing:
-        sys.exit(f"No such tram line in the MVG timetable: {', '.join(sorted(missing))}")
+        sys.exit(f"No such line in the MVG timetable: {', '.join(sorted(missing))}")
     trips, use = {}, collections.defaultdict(collections.Counter)
     for t in rows("trips.txt"):
         if t["route_id"] in routes:
@@ -151,7 +152,7 @@ def load_gtfs(lines):
     shape_of = {k: c.most_common(1)[0][0] for k, c in use.items()}
     chosen = set(shape_of.values())
 
-    # stop_times.txt is huge (all buses): keep only the trams, as small tuples
+    # stop_times.txt is huge (all buses): keep only the lines wanted, as small tuples
     times = collections.defaultdict(list)
     with z.open("stop_times.txt") as f:
         r = csv.reader(io.TextIOWrapper(f, "utf-8-sig"))
@@ -589,7 +590,7 @@ NAMED = {"trunk", "primary", "secondary", "tertiary", "unclassified", "residenti
 # roads with traffic lights for cars
 DRIVE = NAMED - {"pedestrian"} | {"motorway", "service"}
 # paint order; the client has one colour per name
-KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "path", "road", "cycleway",
+KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "kerb", "path", "road", "cycleway", "dashes", "marking",
          "platform", "track", "grasstrack"]
 
 
@@ -620,7 +621,7 @@ def area_kind(t):
     if t.get("highway") in ("pedestrian", "footway", "service", "living_street"): return "plaza"
 
 
-def load_osm(area, corridor):
+def load_osm(area, corridor, dug=()):
     """The map in strips of 3 km, each only as high as the corridor is there."""
     found = {}
     for i, x in enumerate(np.arange(area[0], area[2], 3000)):
@@ -628,7 +629,7 @@ def load_osm(area, corridor):
         if not part.is_empty:
             for el in overpass(map_query(part.bounds), f"area{i}"):
                 found[el["type"], el["id"]] = el
-    return sort_osm(found.values())
+    return sort_osm(found.values(), dug)
 
 
 def map_query(area):
@@ -640,8 +641,9 @@ wr["leisure"~"^(park|garden|pitch|playground)$"];nwr["natural"~"^(water|wood|scr
 way["railway"~"^(rail|light_rail)$"];wr["waterway"="riverbank"];way["man_made"="bridge"];);out geom;"""
 
 
-def sort_osm(elements):
-    osm = dict(areas=[], lines=[], tram=[], bridge_ways=[], bridges=[], trees=[], rows=[], tunnels=[], named=[], drive=[])
+def sort_osm(elements, dug=()):
+    """dug: tunnels of bus lines, which are opened up like those of the trams."""
+    osm = dict(areas=[], lines=[], tram=[], bridge_ways=[], bridges=[], trees=[], rows=[], tunnels=[], named=[], drive=[], lanes=[])
     conv = lambda g: [TO_UTM.transform(p["lon"], p["lat"]) for p in g if p]
     for el in elements:
         t = el.get("tags", {})
@@ -697,6 +699,7 @@ def sort_osm(elements):
             if hw.replace("_link", "") in DRIVE:
                 one = -1 if t.get("oneway") == "-1" else t.get("oneway") == "yes" or t.get("junction") == "roundabout"
                 osm["drive"].append((pts, width, int(one)))
+                osm["lanes"].append((line, t))
             if t.get("name") and hw in NAMED:
                 osm["named"].append((line, t["name"], width))
             if not foot and hw != "service":
@@ -707,12 +710,205 @@ def sort_osm(elements):
     under = unary_union([l for l, t in osm["tram"] if t.get("tunnel") == "yes"])
     tunnels = [(l, road_width(t), "path" if t["highway"] in ("footway", "path", "steps", "pedestrian", "cycleway") else "road")
                for l, t in osm["tunnels"]]
-    osm["tunnels"] = [x for x in tunnels if not under.is_empty and x[0].distance(under) < 25]
+    dug = unary_union(list(dug))
+    osm["tunnels"] = [x for x in tunnels if not under.is_empty and x[0].distance(under) < 25
+                      or not dug.is_empty and x[0].length > 50 and shapely.hausdorff_distance(x[0], dug.intersection(x[0].buffer(25))) < 25]
     osm["lines"] += [(kind, w, l) for l, w, kind in osm["tunnels"]]
     # others may pass below the tram, see Bridges
     tracks = unary_union([l for l, _ in osm["tram"]])
     osm["passages"] = [x for x in tunnels if x not in osm["tunnels"] and x[0].intersects(tracks)]
     return osm
+
+
+# ---------------------------------------------------------------- bus lanes
+
+# OSM draws a road as one line along its middle, with the number of lanes at best. From that the lane of a bus is guessed: the
+# rightmost one, the leftmost of its own direction before a left turn. Corners get the radius a bus can drive.
+
+BUS_FRONT = 9.0      # from the middle to the front of the bus (BUS_LENGTH / 2 in web/src/traffic.ts), m
+BUS_RADIUS = 9.5     # tightest bend, m
+LANE = 3.5           # widest lane, m; what is left of a wider road is taken for parked cars
+
+
+def number(t, key):
+    try:
+        return int(t[key])
+    except (KeyError, ValueError):
+        return 0
+
+
+def lanes_of(t):
+    """(lanes in all, their width, those along the way, those against it)"""
+    w = road_width(t) or 3.5
+    one = t.get("oneway") in ("yes", "-1") or t.get("junction") == "roundabout"
+    if t.get("highway") in ("service", "busway") and not one:
+        w = max(w, 6.5)
+    n = number(t, "lanes") or (max(1, round(w / LANE)) if one else 2)
+    if one:
+        fore = 0 if t.get("oneway") == "-1" else n
+    else:
+        n = max(2, n)
+        back = number(t, "lanes:backward")
+        fore = min(n - 1, number(t, "lanes:forward") or (n - back if 0 < back < n else n // 2))
+    return n, min(LANE, w / n), fore, n - fore
+
+
+def bus_path(trip, line):
+    """Like make_path(), but in the lane of a bus. Also returns which points are on bridges, and the tunnels."""
+    elements = overpass(f'[out:json][timeout:90];relation({CITY})["route"="bus"]["ref"="{line}"]["operator"~"Münchner Verkehrsgesellschaft"];'
+                        'out geom;way(r);out tags;', f"bus{line}")
+    tags = {e["id"]: e.get("tags", {}) for e in elements if e["type"] == "way"}
+    shape, best = LineString(trip["shape"]), (1e9, None)
+    probe = [shape.interpolate(s) for s in np.arange(0, shape.length, 10)]
+    for r in elements:
+        if r["type"] == "relation" and (l := stitch(r)) is not None and l.project(probe[0]) < l.project(probe[-1]):
+            best = min(best, (float(np.mean([l.distance(p) for p in probe])), r), key=lambda t: t[0])
+    if best[0] > 5:
+        sys.exit(f"no OSM route follows bus {line} to {trip['headsign']}")
+    log(f"  OSM roads follow the MVG shape, mean deviation {best[0]:.2f} m")
+
+    # middle of the road: points every metre with the direction there, and the choice of lanes
+    mid, way, last, tunnels = [], [], None, []
+    parts = [m for m in best[1]["members"] if m["type"] == "way" and not m["role"] and m.get("geometry")]
+    ends = [[TO_UTM.transform(p["lon"], p["lat"]) for p in m["geometry"]] for m in parts]
+    for i, (m, pts) in enumerate(zip(parts, ends)):
+        ahead = i + 1 < len(ends) and min(math.dist(pts[0], q) for q in (ends[i + 1][0], ends[i + 1][-1])) < 1
+        forward = not (ahead if last is None else math.dist(pts[-1], last) < math.dist(pts[0], last))
+        pts = pts if forward else pts[::-1]
+        last, t = pts[-1], tags.get(m["ref"], {})
+        n, w, fore, back = lanes_of(t)
+        mine, half = max(1, fore if forward else back), n * w / 2
+        info = half - w / 2, half - mine * w + w / 2, t.get("bridge", "no") != "no"
+        if t.get("tunnel") == "yes":
+            tunnels.append(LineString(pts))
+        for a, b in zip(pts, pts[1:]):
+            d, k = math.dist(a, b), max(1, round(math.dist(a, b)))
+            for j in range(k if d > .01 else 0):
+                f = (j + .5) / k
+                mid.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, (b[0] - a[0]) / d, (b[1] - a[1]) / d, d / k))
+                way.append(info)
+    mid, way = np.array(mid), np.array(way, float)
+    s, n = np.cumsum(mid[:, 4]) - mid[:, 4] / 2, len(mid)
+    stops = trip["stops"]
+    at = [s[i] for i in along(mid[:, :2], [p["xy"] for p in stops])]
+
+    # lane, as a distance to the right of the middle; time to change it is needed before left turns and behind stops
+    want = way[:, 0].copy()
+    angle = np.arctan2(mid[:, 3], mid[:, 2])
+    bend = lambda i: (angle[min(n - 1, i + 14)] - angle[max(0, i - 14)] + math.pi) % (2 * math.pi) - math.pi
+    turns = np.array([bend(i) for i in range(n)])
+    for run in np.split(np.flatnonzero(turns > .9), np.flatnonzero(np.diff(np.flatnonzero(turns > .9)) > 1) + 1):
+        if len(run):
+            corner = run[len(run) // 2]
+            a = max([s[corner] - 50] + [q + 22 for q in at if q < s[corner] + 5])
+            before = (s >= a) & (s < s[corner])
+            want[before] = way[before, 1]
+    offset = gauss(want, 7)
+    xy = mid[:, :2] + np.column_stack([mid[:, 3], -mid[:, 2]]) * offset[:, None]
+    xy = drivable(xy)
+    full = LineString(xy)
+    k = int(full.length // TRACK_STEP)
+    xy = np.array([full.interpolate(i * TRACK_STEP).coords[0] for i in range(k + 1)])
+    line = LineString(xy)
+    fine = np.array([line.interpolate(d).coords[0] for d in np.arange(0, line.length, .5)])
+    pos = [float(i) / 2 for i in along(fine, [p["xy"] for p in stops])]
+    # the bus stands behind the start of its path and before the end of it with its whole length
+    pos[0], pos[-1] = max(pos[0], 0.1), min(pos[-1], line.length - .1)
+    if any(q - p < 20 for p, q in zip(pos, pos[1:])):
+        sys.exit(f"stops of bus {line} are not in order along the road")
+    decks = unary_union([Point(p[:2]).buffer(45) for p, i in zip(mid, way) if i[2]])
+    shapely.prepare(decks)
+    off = [math.dist(line.interpolate(v).coords[0], p["xy"]) for v, p in zip(pos, stops)]
+    log(f"  lane found, stops at most {max(off):.0f} m from it, tightest bend {1 / max(1e-6, curvature(xy, 2).max()):.1f} m")
+    return {"xy": xy, "stops": stops, "s": pos, "turn": None, "bus": True, "bridge": shapely.contains_xy(decks, xy[:, 0], xy[:, 1]), "tunnels": tunnels}
+
+
+def along(line, points):
+    """For points in the order of a line that may pass a place twice: index of the nearest place on the line for each."""
+    d = np.array([np.hypot(*(line - p).T) for p in points])
+    cost, back = d[0] ** 2, []
+    for row in d[1:]:
+        low = np.minimum.accumulate(cost)
+        first = np.where(cost == low, np.arange(len(cost)), 0)
+        back.append(np.maximum.accumulate(first))
+        cost = low + row ** 2
+    out = [int(cost.argmin())]
+    for b in back[::-1]:
+        out.append(int(b[out[-1]]))
+    return out[::-1]
+
+
+def curvature(xy, k):
+    """1 / radius at each point, from the points k before and behind."""
+    p = np.pad(xy, ((k, k), (0, 0)), mode="edge")
+    a, b, c = p[:-2 * k], xy, p[2 * k:]
+    area = np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0])
+    out = 2 * area / np.maximum(1e-3, np.hypot(*(b - a).T) * np.hypot(*(c - b).T) * np.hypot(*(c - a).T))
+    out[:k] = out[-k:] = 0
+    return out
+
+
+def drivable(xy):
+    """Take out the loops an inner lane makes at corners, then widen bends until a bus gets round."""
+    i, keep = 0, []
+    while i < len(xy):
+        keep.append(xy[i])
+        nxt = i + 1
+        if i + 1 < len(xy):
+            a, b = xy[i], xy[i + 1]
+            for j in range(min(len(xy) - 2, i + 25), i + 1, -1):
+                if LineString([a, b]).intersects(LineString(xy[j:j + 2])):
+                    nxt = j + 1
+                    break
+        i = nxt
+    line = LineString(keep)
+    xy = np.array([line.interpolate(d).coords[0] for d in np.arange(0, line.length, 1)])
+    start = xy.copy()
+    for _ in range(1500):
+        tight = curvature(xy, 3) > 1 / BUS_RADIUS
+        tight &= np.hypot(*(xy - start).T) < 6          # where there is no room, a tighter bend has to do
+        if not tight.any():
+            break
+        soft = np.convolve(tight, np.ones(5), "same") > 0
+        soft[:2] = soft[-2:] = False
+        mean = xy.copy()
+        mean[1:-1] = (xy[:-2] + 2 * xy[1:-1] + xy[2:]) / 4
+        xy[soft] = mean[soft]
+    return gauss(xy, 1.5)
+
+
+def road_marks(osm, lanes, cars):
+    """Kerbs, lane lines and stop lines of the roads near a bus line, and the asphalt a bus needs: [(kind, width, line)]"""
+    near, out = prep(lanes.buffer(120)), []
+    arms = collections.defaultdict(list)
+    for pts, width, _ in osm["drive"]:
+        if width > 4:
+            for i, p in enumerate(pts):
+                arms[p] += [width] * ((i > 0) + (i < len(pts) - 1))
+    junctions = unary_union([Point(p).buffer(max(w) / 2 + 3) for p, w in arms.items() if len(w) > 2 and near.contains(Point(p))])
+    shapely.prepare(junctions)
+    for l, t in osm["lanes"]:
+        if not near.intersects(l):
+            continue
+        out.append(("kerb", road_width(t) + .5, l))
+        n, w, fore, back = lanes_of(t)
+        if t["highway"].replace("_link", "") not in ("primary", "secondary", "tertiary", "trunk") or l.length < 3:
+            continue
+        for i in range(1, n):
+            # lanes along the way are on its right; negative distances are to the right
+            d = i * w - n * w / 2
+            piece = l.offset_curve(d) if abs(d) > .05 else l
+            middle = bool(fore and back) and i == fore
+            out += [("marking" if middle and n > 3 else "dashes", .2, p) for g in [piece.difference(junctions)]
+                    for p in getattr(g, "geoms", [g]) if p.geom_type == "LineString" and p.length > 3]
+    for x, y, deg, half, one in cars:
+        if near.contains(Point(x, y)):
+            d = math.radians(deg)
+            a, b = -half + .3 if one else .2, half - .3
+            out.append(("marking", .4, LineString([(x + math.sin(d) * o, y - math.cos(d) * o) for o in (a, b)])))
+    for l in getattr(lanes, "geoms", [lanes]):
+        out += [("kerb", 4.1, l), ("road", 3.6, l)]
+    return out
 
 
 # ---------------------------------------------------------------- bridges
@@ -724,11 +920,21 @@ class Bridges:
     floors  strips below bridges and in underpasses where the terrain is replaced
     Both are (polygon, axes); an axis is a line with the heights at its two ends."""
 
-    def __init__(self, osm, structures, terrain):
+    def __init__(self, osm, structures, terrain, buses=()):
         self.terrain = terrain
         self.decks, self.carries, self.lids, floors = [], [], {}, []
         self.tracks = unary_union([l for l, _ in osm["tram"]])
-        self._fill_holes(osm["tram"])
+        self._fill_holes([l for l, _ in osm["tram"]])
+        for p in buses:              # trenches of pedestrian underpasses across the whole road
+            h = terrain.h(p["xy"][:, 0], p["xy"][:, 1])
+            k = int(12 / TRACK_STEP)
+            view = lambda a, g, pad: g(np.lib.stride_tricks.sliding_window_view(np.pad(a, k, constant_values=pad), 2 * k + 1), axis=1)
+            hole = view(view(h, np.max, -np.inf), np.min, np.inf) - h
+            deep = np.flatnonzero((hole > .4) & (hole < 3) & ~p["bridge"])
+            for run in np.split(deep, np.flatnonzero(np.diff(deep) > 4) + 1) if len(deep) else []:
+                part = p["xy"][max(0, run[0] - 8):run[-1] + 9]
+                log(f"  trench across the bus lane filled, {hole[run].max():.1f} m deep, at {part[len(part) // 2].round()}")
+                self._fill_holes([LineString(part).offset_curve(o) for o in range(-7, 8, 2)], 12, 3)
         ways, used = osm["bridge_ways"], set()
         for poly in osm["bridges"]:
             inside = [i for i, (l, _, _) in enumerate(ways) if poly.buffer(1).contains(l.interpolate(.5, normalized=True))]
@@ -789,17 +995,17 @@ class Bridges:
                 self._reshape(poly, lambda x, y, old: min(old, self.height(i, x, y) - .08))
         self.tree = STRtree([d[0] for d in self.decks]) if self.decks else None
 
-    def _fill_holes(self, tram):
-        """Stairs and shafts beside the track pull the smoothed terrain down: fill short, shallow holes below the rails."""
-        t, reach = self.terrain, 7
-        for l, _ in tram:
+    def _fill_holes(self, lines, reach=7, deepest=1):
+        """Stairs and shafts beside the track pull the smoothed terrain down: fill short, shallow holes below the lines."""
+        t = self.terrain
+        for l in [x for g in lines for x in getattr(g, "geoms", [g])]:
             if l.length < 2 * reach:
                 continue
             xy = np.array([l.interpolate(d).coords[0] for d in np.arange(0, l.length, 1)])
             h = t.h(xy[:, 0], xy[:, 1])
             view = lambda a, f, pad: f(np.lib.stride_tricks.sliding_window_view(np.pad(a, reach, constant_values=pad), 2 * reach + 1), axis=1)
             full = view(view(h, np.max, -np.inf), np.min, np.inf)
-            for k in np.flatnonzero((full - h > .08) & (full - h < 1)):
+            for k in np.flatnonzero((full - h > .08) & (full - h < deepest)):
                 i, j = (xy[k] - (t.x0, t.y0)) / GRID
                 for a in (int(i), int(i) + 1):
                     for b in (int(j), int(j) + 1):
@@ -885,6 +1091,11 @@ class Bridges:
         if self.tree is None:
             return None
         hit = [i for i in self.tree.query(Point(x, y), predicate="intersects") if self.carries[i]]
+        return max((self.height(i, x, y) for i in hit), default=None)
+
+    def road(self, x, y):
+        """Deck height for a road vehicle on a bridge, None if there is no bridge here."""
+        hit = [i for i in self.tree.query(Point(x, y), predicate="intersects") if i not in self.lids] if self.tree is not None else []
         return max((self.height(i, x, y) for i in hit), default=None)
 
     def deck_near(self, i, x, y):
@@ -1068,12 +1279,12 @@ def footprints(args):
     return [bases[i] for i in np.unique(tree.query(bases, predicate="dwithin", distance=reach)[0])] if bases else []
 
 
-def street_signs(osm, found, walls, trees, decks):
+def street_signs(osm, found, walls, trees, decks, lanes):
     """Choose a corner for each sign: [(x, y, [(name, direction of the street in degrees)])].
 
     OSM does not say where signs stand. The post goes next to the kerbs of the streets it names, clear of
     roads, rails, buildings and trees."""
-    blocked = [(l, w / 2 + .5) for k, w, l in osm["lines"] if k in ("road", "cycleway")] + [(l, 2.4) for l, _ in osm["tram"]]
+    blocked = [(l, w / 2 + .5) for k, w, l in osm["lines"] if k in ("road", "cycleway")] + [(l, 2.4) for l, _ in osm["tram"]] + [(l, 2.4) for l in getattr(lanes, "geoms", [lanes]) if not l.is_empty]
     blocked += [(g, .4) for g in walls] + [(g, 1) for k, g in osm["areas"] if k == "water"] + [(g, 1) for g in decks]
     tree, keep = STRtree([g for g, _ in blocked]), np.array([d for _, d in blocked])
     shapes, streets = np.array([g for g, _ in blocked]), STRtree([l for l, _, _ in osm["named"]])
@@ -1251,7 +1462,7 @@ def signal_nodes():
 
 
 def car_lights(nodes, drive):
-    """Where cars meet a light: [(x, y, direction of travel in degrees, half road width)] at the stop line.
+    """Where cars meet a light: [(x, y, direction of travel in degrees, half road width, one-way)] at the stop line.
 
     A node on a junction stands for all roads arriving there, one on a single road for that road."""
     key = lambda p: (round(p[0], 2), round(p[1], 2))
@@ -1285,7 +1496,7 @@ def car_lights(nodes, drive):
                 continue
             s = min(back, l.length - 2)
             p, q = l.interpolate(s), l.interpolate(s + 2)
-            out.append((p.x, p.y, math.degrees(math.atan2(p.y - q.y, p.x - q.x)), width / 2))
+            out.append((p.x, p.y, math.degrees(math.atan2(p.y - q.y, p.x - q.x)), width / 2, one))
     return out
 
 
@@ -1294,7 +1505,7 @@ def near_key(p, pts, key):
     return key(min(pts, key=lambda q: math.dist(q, (p.x, p.y))))
 
 
-def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered):
+def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered, to_front=TRAM_FRONT):
     """Signals along one ride, see TrafficLight in web/src/lights.ts. Positions are absolute.
 
     Lights close together form one crossing; a stop in between separates them."""
@@ -1303,7 +1514,7 @@ def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered):
     far = shapely.distance(line, pts)
     ok = np.array([d < (14 if t.get("highway") == "traffic_signals" else 6) for d, (_, _, t) in zip(far, nodes)]) & ~shapely.intersects(covered, pts)
     at = sorted(float(s) for s in shapely.line_locate_point(line, pts[ok]))
-    fronts = [s + TRAM_FRONT for s in stops]
+    fronts = [s + to_front for s in stops]
     groups = []
     for s in at:
         if groups and s - groups[-1][-1] < 28 and not any(groups[-1][-1] < f <= s for f in fronts):
@@ -1318,7 +1529,7 @@ def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered):
     for i, g in enumerate(groups):
         stop = max((f for f in fronts if f <= g[0]), default=-99)
         s = max(g[0] - 3, stop + 2)                    # never behind the front of a waiting tram
-        if s < TRAM_FRONT + 5 or g[-1] + 8 > line.length:
+        if s < to_front + 5 or g[-1] + 8 > line.length:
             continue
         a, (x, y) = heading(s), line.interpolate(s).coords[0]
         spots = [(x + math.sin(a) * o, y - math.cos(a) * o) for o in (2.1, 2.5, 3, 3.5, 4, -2.1, -2.5, -3)]
@@ -1328,7 +1539,7 @@ def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered):
         end, bend = g[-1] + 6, turn(a, heading(min(line.length - 1, g[-1] + 12)))
         lights = []
         lo, hi = (groups[i - 1][-1] + g[0]) / 2 if i else -99, (g[-1] + groups[i + 1][0]) / 2 if i < len(groups) - 1 else 1e9
-        for (cx, cy, deg, half), c in beside:
+        for (cx, cy, deg, half, _), c in beside:
             if not max(lo, g[0] - 28) <= c <= min(hi, g[-1] + 28):
                 continue
             d = math.radians(deg)
@@ -1407,10 +1618,10 @@ def ground_layers(shapes, tree, cx, cy, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day and night lines)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day, night and bus lines)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or [*DAY_LINES, *NIGHT_LINES])]
+    routes = [r.split(":") for r in (args.route or [*DAY_LINES, *NIGHT_LINES, *BUS_LINES])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
 
@@ -1422,10 +1633,17 @@ def main():
         for (line, d), trip in sorted(gtfs.items()):
             if line == r[0]:
                 log(f"line {line} direction {d} to {trip['headsign']}")
+                if line in BUS_LINES:
+                    if r[1:]:
+                        ap.error("bus lines are only built in full")
+                    paths.append((line, d, trip, bus_path(trip, line)))
+                    continue
                 own = [x for x in relations if x["tags"].get("ref") == line]
                 paths.append((line, d, trip, make_path(trip, own, *(r[1:] or (None, None)), relations)))
 
-    add_loops(paths)
+    add_loops([p for p in paths if not p[3].get("bus")])
+    buses = [p for *_, p in paths if p.get("bus")]
+    lanes = unary_union([LineString(p["xy"]) for p in buses])          # empty without buses
 
     corridor = unary_union([LineString(p["xy"]).buffer(args.radius) for *_, p in paths])
     x0, y0, x1, y1 = corridor.bounds
@@ -1442,7 +1660,7 @@ def main():
 
     terrain = Terrain(area, [(ox + cx * CHUNK, oy + cy * CHUNK) for cx, cy in chunks])
     log("terrain ready")
-    osm = load_osm(area, corridor.buffer(CHUNK * 1.5))
+    osm = load_osm(area, corridor.buffer(CHUNK * 1.5), [l for p in buses for l in p["tunnels"]])
     osm["tram"] = curved_tracks(osm["tram"])
     tiles = sorted({(int((ox + (cx + d) * CHUNK) // 2000 * 2), int((oy + (cy + e) * CHUNK) // 2000 * 2))
                     for cx, cy in chunks for d in (0, 1) for e in (0, 1)})
@@ -1451,18 +1669,25 @@ def main():
     log(f"reading {len(files)} building tiles")
     with cf.ProcessPoolExecutor(4) as ex:
         structures = [x for part in ex.map(tile_bridges, files) for x in part]
-    bridges = Bridges(osm, structures, terrain)
+    bridges = Bridges(osm, structures, terrain, buses)
     log(f"map ready: {len(osm['lines'])} ways, {len(osm['areas'])} areas, {len(bridges.decks)} decks, {len(bridges.floors)} levelled strips")
 
     def surface(x, y):
         d = bridges.at(x, y)
         return float(terrain.h(x, y)) if d is None else d
 
+    def heights(p):
+        """Of the ground along a path; buses also use the bridges of roads."""
+        if not p.get("bus"):
+            return np.array([surface(x, y) for x, y in p["xy"]])
+        return np.array([d if on and (d := bridges.road(x, y)) is not None else float(terrain.h(x, y)) for (x, y), on in zip(p["xy"], p["bridge"])])
+
     # buildings
     buildings, wanted = collections.defaultdict(list), set(chunks)
     decks = unary_union([d[0] for d in bridges.decks])
-    tracks = unary_union([l.buffer(1) for l, _ in osm["tram"]])
-    rail_points = np.array([(x, y, surface(x, y)) for l, _ in osm["tram"] for x, y in l.segmentize(3).coords])
+    tracks = unary_union([l.buffer(1) for l, _ in osm["tram"]] + [lanes.buffer(1)])
+    rail_points = np.array([(x, y, surface(x, y)) for l, _ in osm["tram"] for x, y in l.segmentize(3).coords]
+                           + [(x, y, z) for p in buses for (x, y), z in zip(p["xy"], heights(p))])
     rail_points = rail_points[np.isfinite(rail_points[:, 2])]
     with cf.ProcessPoolExecutor(4) as ex:
         for part in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points) for f in files]):
@@ -1476,6 +1701,10 @@ def main():
     for l, t in osm["tram"]:
         k = "grasstrack" if t.get("surface") in ("grass", "ground") or t.get("tram:track") == "grass" else "track"
         shapes.append((KINDS.index(k), k, 2.7, shift(l)))
+    signals = signal_nodes()
+    cars = car_lights([n for n in signals if n[2].get("highway") == "traffic_signals"], osm["drive"])
+    if buses:
+        shapes += [(KINDS.index(k), k, w, shift(l)) for k, w, l in road_marks(osm, lanes, cars)]
     tree = STRtree([s[3] for s in shapes])
 
     # rails: heights every few metres, split where they cross into another chunk
@@ -1514,7 +1743,7 @@ def main():
                 x, y = rnd.uniform(a, c), rnd.uniform(b, d)
                 if inside.contains(Point(x, y)):
                     spots.append((x, y, rnd.uniform(9, 19)))
-    keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [d[0] for d in bridges.decks]
+    keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [lanes.buffer(2.6)] + [d[0] for d in bridges.decks]
                           + [g for k, g in osm["areas"] if k == "water"])
     shapely.prepare(keepout)
     pts = np.array(spots).reshape(-1, 3)
@@ -1530,19 +1759,21 @@ def main():
     ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
     shapely.prepare(ways)
     found = crossings(osm["named"], ways)
-    nodes = [n for n in signal_nodes() if ways.distance(Point(n[:2])) < 60]
+    nodes = [n for n in signals if ways.distance(Point(n[:2])) < 60]
     with cf.ProcessPoolExecutor(4) as ex:
         walls = [b for part in ex.map(footprints, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45) for f in files]) for b in part]
     log(f"{len(walls)} buildings near crossings")
-    cars = car_lights([n for n in nodes if n[2].get("highway") == "traffic_signals"], osm["drive"])
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
     rails_all = unary_union([l for l, _ in osm["tram"]])
     shapely.prepare(rails_all)
-    lights = [tram_signals(p["xy"], p["s"] + [p["turn"]] * bool(p.get("turn")), nodes, cars, rails_all, wall_tree, surface, covered) for *_, p in paths]
+    everything = unary_union([rails_all, lanes])
+    shapely.prepare(everything)
+    lights = [tram_signals(p["xy"], p["s"] + [p["turn"]] * bool(p.get("turn")), nodes, cars, everything if p.get("bus") else rails_all,
+                           wall_tree, surface, covered, BUS_FRONT if p.get("bus") else TRAM_FRONT) for *_, p in paths]
     log(f"traffic lights: {sum(map(len, lights))} for trams, {sum(len(l['cars']) for r in lights for l in r)} for cars, counted per ride")
     posts = np.array([q[:2] for r in lights for l in r for q in (l["at"], *l["cars"])]).reshape(-1, 2)
     signs = collections.defaultdict(list)
-    for x, y, plates in street_signs(osm, found, walls, np.concatenate([pts[:, :2], posts]), [d[0] for d in bridges.decks]):
+    for x, y, plates in street_signs(osm, found, walls, np.concatenate([pts[:, :2], posts]), [d[0] for d in bridges.decks], lanes):
         cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
         signs[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, surface(x, y), plates))
     log(f"{sum(map(len, signs.values()))} street name signs at {len(found)} crossings")
@@ -1628,11 +1859,12 @@ def main():
     lines = []
     local = lambda q: [round(q[0] - ox, 2), round(q[1] - oy, 2), round(q[2], 2), *q[3:]]
     for (line, d, trip, p), crossing in zip(paths, lights):
-        z = gauss(np.array([surface(x, y) for x, y in p["xy"]]), 2.0)
+        z = gauss(heights(p), 2.0)
         first = p["stops"][0]["dep"]
         name = f"line_{line}_{d}.json"
         info = {"line": line, "color": trip["color"], "headsign": trip["headsign"], "file": name,
                 "from": p["stops"][0]["name"], "to": p["stops"][-1]["name"], "minutes": round((p["stops"][-1]["arr"] - first) / 60),
+                **({"bus": True} if p.get("bus") else {}),
                 "stops": [s["name"] for s in p["stops"]]}
         body = {**info, "step": TRACK_STEP,
                 "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],

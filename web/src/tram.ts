@@ -17,7 +17,24 @@ const AXLE = .9
 
 let parts: { halves: THREE.Group[]; bogie: THREE.Group } | undefined
 
-export class Tram {
+/** What the passenger can ride in. */
+export interface Vehicle {
+  readonly root: THREE.Group
+  readonly sections: THREE.Group[]
+  readonly driver: THREE.Mesh
+  readonly nose: [y: number, z: number]                 // headlight, in the first section
+  /** Where the eyes are, and which way they look at first. */
+  readonly views: Record<'cab' | 'seat', { section: number; eye: [number, number, number]; look: readonly [yaw: number, pitch: number] }>
+  setLine(line: string, destination: string): void
+  place(track: Track, s: number): void
+}
+
+export class Tram implements Vehicle {
+  readonly nose: [number, number] = [1.3, -4.4]
+  readonly views = {
+    cab: { section: 0, eye: [0, 2.32, -2.5] as [number, number, number], look: [0, -.19] as const },
+    seat: { section: 1, eye: [.8, 2.15, .95] as [number, number, number], look: [-.72, -.06] as const },
+  }
   readonly root = new THREE.Group()
   readonly sections: THREE.Group[] = []
   readonly driver = new THREE.Mesh(driverGeometry(0), saloonBehindCab)

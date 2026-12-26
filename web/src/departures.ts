@@ -1,6 +1,6 @@
 // What the departure displays at the stops show, and where they stand. Pure maths, planned together with the other trams.
 import { Track, type Ride } from './ride.ts'
-import { TRAM_LENGTH, Rail, type LineFiles, type Traffic } from './traffic.ts'
+import { lengthOf, Rail, type LineFiles, type Traffic } from './traffic.ts'
 import { departure, tripsAround } from './timetable.ts'
 
 const SAME = 30                     // m; stops of the same name and direction this close share their departures
@@ -23,6 +23,7 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
   type Group = { name: string; line: number; s: number; x: number; y: number; a: number; calls: [line: number, stop: number][] }
   const groups: Group[] = []
   files.forEach(({ data }, line) => data.stops.forEach((stop, i) => {
+    if (data.bus && !ride.data.bus) return                                     // no buses are seen from a tram yet
     const p = tracks[line].point(stop.s), a = heading(tracks[line], stop.s)
     let far = true
     for (let k = 0; k < me.x.length && far; k += 25) far = Math.hypot(me.x[k] - p.x, me.y[k] - p.y) > REACH
@@ -60,7 +61,7 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
       return null
     }
     // right of the track where the doors are, else on the left; each display for itself
-    const front = TRAM_LENGTH / 2, sides = [1, -1] as const
+    const front = lengthOf(files[g.line].data) / 2, sides = [1, -1] as const
     const first = (along: number[], half: number) => { for (const side of sides) { const at = spot(along, half, side); if (at) return { at, side } } }
     const ahead = first([front + 4.5, front + 6, front + 7.5, front + 3, front + 9, front + 11], .95),
       // one for the seats of the tram that stands here, one further back for those of a tram on the opposite side

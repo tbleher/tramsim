@@ -9,7 +9,9 @@ import { OtherTrams } from './others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './seasons.ts'
 import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
-import { Tram, TRAM_LENGTH } from './tram.ts'
+import { Bus } from './bus.ts'
+import { Tram, type Vehicle } from './tram.ts'
+import { lengthOf } from './traffic.ts'
 import { DAYS, departure, munichNow, nextTrip, nightOf, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
@@ -30,6 +32,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
+let bus: Bus | undefined, vehicle: Vehicle = tram        // the bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
 const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
 let season = seasonOf(natural)
@@ -45,12 +48,11 @@ let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
-const look = { cab: [0, -.19], seat: [-.72, -.06], outside: [-2.6, .17] } as const
 
 function setView(v: View) {
   view = v
-  tram.driver.visible = v !== 'cab'                     // in the cab the passenger sits there
-  ;[yaw, pitch] = look[v]
+  vehicle.driver.visible = v !== 'cab'                     // in the cab the passenger sits there
+  ;[yaw, pitch] = v === 'outside' ? [-2.6, .17] : vehicle.views[v].look
   for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v))
 }
 function setPaused(p: boolean) { paused = p; $('pause').textContent = p ? 'Weiter' : 'Pause' }
@@ -81,8 +83,17 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
     displays.set([])
     others.start(i, trip, day)
     boarded = performance.now()
-    tram.setLine(data.line, data.headsign)
-    tram.root.visible = true
+    vehicle.root.visible = false
+    const next = data.bus ? bus ??= new Bus() : tram
+    if (next !== vehicle) {
+      vehicle = next
+      scene.add(vehicle.root)
+      air.setVehicle(vehicle)
+      setView(view)
+    }
+    document.querySelector('#views [data-view="cab"]')!.textContent = data.bus ? 'Fahrerplatz' : 'Fahrerstand'
+    vehicle.setLine(data.line, data.headsign)
+    vehicle.root.visible = true
     t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
     waiting = true
     shown = ''
@@ -142,9 +153,8 @@ function updateHud(r: Ride) {
 // ---------------------------------------------------------------- frame
 const eye = new THREE.Vector3(), aim = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ')
 function placeCamera() {
-  const g = tram.sections[view === 'seat' ? 1 : 0]
   if (view === 'outside') {
-    const mid = tram.sections[0]
+    const mid = vehicle.sections[0]
     euler.setFromQuaternion(mid.quaternion)
     const a = euler.y + yaw, p = Math.max(.04, Math.min(1.4, pitch))
     aim.copy(mid.position).add(eye.set(0, 2, 0))
@@ -152,7 +162,8 @@ function placeCamera() {
     camera.lookAt(aim)
     return
   }
-  eye.set(...(view === 'cab' ? [0, 2.32, -2.5] : [.8, 2.15, .95]) as [number, number, number])
+  const place = vehicle.views[view], g = vehicle.sections[place.section]
+  eye.set(...place.eye)
   camera.position.copy(eye.applyQuaternion(g.quaternion)).add(g.position)
   camera.quaternion.copy(g.quaternion).multiply(turn.setFromEuler(euler.set(pitch, yaw, 0)))
 }
@@ -184,7 +195,7 @@ function frame(now: number) {
       sharpness.settle()
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }
-    tram.place(ride, st.s)
+    vehicle.place(ride, st.s)
     others.update(ride.start + t, ride, st.s)
     displays.update(ride.start + t, here)
     lights?.update(t)
@@ -228,7 +239,7 @@ $('leave').onclick = leave
 const streetView = $<HTMLAnchorElement>('streetview'), gaze = new THREE.Vector3()
 function aimStreetView() {
   if (!ride) return
-  const s = ride.at(t).s + TRAM_LENGTH / 2, p = ride.point(s), q = ride.point(s - 5)
+  const s = ride.at(t).s + lengthOf(ride.data) / 2, p = ride.point(s), q = ride.point(s - 5)
   if (view === 'outside') gaze.set(p.x - q.x, 0, q.y - p.y); else camera.getWorldDirection(gaze)
   streetView.href = streetViewUrl(index.origin[0] + p.x, index.origin[1] + p.y, gaze.x, -gaze.z)
 }
@@ -341,12 +352,13 @@ async function init() {
     b.className = 'badge'
     paintBadge(b, index.lines.find(l => l.line === name)!.color)
     b.textContent = name
-    b.setAttribute('aria-label', `Linie ${name}`)
+    b.setAttribute('aria-label', `${index.lines.find(l => l.line === name)!.bus ? 'Bus' : 'Linie'} ${name}`)
     b.onclick = () => chooseLine(name)
     return b
   }))
-  const gap = document.createElement('i')                 // night lines start a new row
-  $('lines').insertBefore(gap, $('lines').children[names.findIndex(n => n.startsWith('N'))] ?? null)
+  const buttons = [...$('lines').children]                // night lines and buses start a new row
+  for (const k of [names.findIndex(n => n.startsWith('N')), names.findIndex(n => index.lines.some(l => l.line === n && l.bus))])
+    if (k > 0) $('lines').insertBefore(document.createElement('i'), buttons[k])
   const now = today, day = $<HTMLSelectElement>('day')
   wish = now.time
   day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))
@@ -368,7 +380,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LightPlan, type CarState, type TramState } from './lights.ts'
 import type { Ride } from './ride.ts'
-import { TRAM_LENGTH } from './tram.ts'
+import { lengthOf } from './traffic.ts'
 
 const CAR = { red: '#ff2a1c', yellow: '#ffb01f', green: '#1fe08a' }, OFF = { red: '#3a1210', yellow: '#3a2a0c', green: '#0c3022' }
 const CAR_LIT: Record<CarState, (keyof typeof CAR)[]> = { green: ['green'], yellow: ['yellow'], red: ['red'], redyellow: ['red', 'yellow'] }
@@ -45,7 +45,7 @@ export class TrafficLights {
   constructor(ride: Ride) {
     const lights = ride.data.lights ?? [], cars = lights.flatMap(l => l.cars), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1)
     this.ride = ride
-    this.plan = new LightPlan(lights, ride, TRAM_LENGTH)
+    this.plan = new LightPlan(lights, ride, lengthOf(ride.data))
     const up = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion(), roll = new THREE.Quaternion(), out = new THREE.Vector3(0, 0, 1)
     const carPosts = new THREE.InstancedMesh(post(CAR_BOTTOM), box, cars.length), tramPosts = new THREE.InstancedMesh(post(TRAM_BOTTOM), box, lights.length)
     this.carLamps = new THREE.InstancedMesh(new THREE.CircleGeometry(.1, 16), lamp, 3 * cars.length)
@@ -74,12 +74,13 @@ export class TrafficLights {
         this.tramLamps.setMatrixAt(3 * i + k, m.compose(v.set(x, z + height(TRAM_BOTTOM, k), -y).add(ahead), turn.clone().multiply(roll), k === 1 ? new THREE.Vector3(1.6, .38, 1) : one))
       }
     })
+    if (ride.data.bus) tramPosts.count = this.tramLamps.count = 0        // a bus obeys the lights of the road
     this.root.add(carPosts, tramPosts, this.carLamps, this.tramLamps)
     this.update(0)
   }
 
   /** Take the other trams into account. */
-  setTraffic(passes: [number, number][][]) { this.plan = new LightPlan(this.plan.lights, this.ride, TRAM_LENGTH, passes) }
+  setTraffic(passes: [number, number][][]) { this.plan = new LightPlan(this.plan.lights, this.ride, lengthOf(this.ride.data), passes) }
 
   update(t: number) {
     const c = new THREE.Color()

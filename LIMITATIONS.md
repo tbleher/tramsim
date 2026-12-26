@@ -24,6 +24,17 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **Drivers do not move**, and the uniform follows a general idea of it, not a reference.
 - Some side tracks have kinks.
 
+## Buses (trial, line 100)
+
+- **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
+  on a lane where it really has a bay.
+- **No other buses** are shown, neither from the bus nor from a tram, but the displays along a bus ride list them.
+- **The U-turn at Odeonsplatz is tighter than a real bus can drive**, and its rear runs over the traffic island.
+- **A bus always has green**, also where a tram crosses at the same moment.
+- **The ride ends at the last stop**, without turning round. Only trips along the full route are offered; about half of
+  the trips on weekdays are shorter.
+- **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.
+
 ## Traffic lights and signs
 
 - **No pedestrian lights**, on purpose so far.

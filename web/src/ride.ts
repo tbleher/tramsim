@@ -5,6 +5,7 @@ import type { TrafficLight } from './lights.ts'
 export interface Stop { name: string; s: number; arr: number; dep: number }
 export interface LineData {
   line: string; color: string; headsign: string; step: number
+  bus?: boolean             // drives on the road; without it: a tram
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
   turn?: number             // end of the turning loop: the first stop of the opposite direction, m along the path

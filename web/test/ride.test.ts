@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
-import { follows, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
+import { BUS_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { departure, isHoliday, munichNow, nextTrip, nightOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
@@ -12,6 +12,7 @@ import { lightAt, sunAt, windowsAt } from '../src/daylight.ts'
 import { LightPlan, type CarState } from '../src/lights.ts'
 import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/seasons.ts'
 import { Ride, Track, type LineData } from '../src/ride.ts'
+import { DRAWBAR, HITCH, NOSE, Trail, WHEELBASE } from '../src/trail.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
 function bend(gap: number): LineData {
@@ -54,6 +55,23 @@ test('slows down in the bend', () => {
   let v = 99
   for (let t = 0; t < r.duration; t += .1) { const q = r.at(t); if (q.s > 310 && q.s < 330) v = Math.min(v, q.v) }
   assert.ok(v > 3.5 && v < 6, `${v} m/s`)
+})
+
+test('the rear of a bus cuts the corner and comes back into line', () => {
+  const track = new Track(bend(60).path), trail = new Trail(track)
+  let cut = 0
+  for (let s = 20; s < track.length - 20; s += 1) {
+    const { front, middle, rear } = trail.axles(s, BUS_LENGTH), k = HITCH / WHEELBASE
+    assert.ok(Math.abs(Math.hypot(front.x - middle.x, front.y - middle.y) - WHEELBASE) < .02)
+    const joint = [middle.x - (front.x - middle.x) * k, middle.y - (front.y - middle.y) * k]
+    assert.ok(Math.abs(Math.hypot(joint[0] - rear.x, joint[1] - rear.y) - DRAWBAR) < .02)
+    const own = track.point(s + BUS_LENGTH / 2 - NOSE)
+    assert.deepEqual([front.x, front.y], [own.x, own.y])
+    cut = Math.max(cut, 25 - Math.hypot(rear.x - 300, rear.y - 25) * (rear.x > 300 && rear.y < 25 ? 1 : 99))
+  }
+  assert.ok(cut > .5 && cut < 2.5, `${cut} m`)
+  const end = trail.axles(track.length - 40, BUS_LENGTH)
+  assert.ok(Math.abs(end.rear.x - 325) < .05)
 })
 
 test('map positions convert to latitude and longitude', () => {
@@ -234,6 +252,7 @@ test('trams drive through the turning loops to the next departure', { skip: real
   const files = index.lines.map((l: { file: string }) => ({ data: JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')) }))
   const without: string[] = []
   files.forEach(({ data }: { data: LineData }, i: number) => {
+    if (data.bus) return                              // buses do not turn round yet
     const last = data.stops[data.stops.length - 1], r = new Ride(data), end = r.at(r.duration)
     if (data.turn) {
       assert.ok(data.turn > last.s && data.turn - last.s < 700, `${index.lines[i].file}: loop of ${data.turn - last.s} m`)
@@ -245,11 +264,11 @@ test('trams drive through the turning loops to the next departure', { skip: real
   assert.deepEqual(without, ['14 Willibaldplatz', '16 Effnerplatz'])       // no loop mapped within reach
 })
 test('traffic lights always let the tram pass and never jump', { skip: real }, () => {
-  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), LEN = 33.4
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
   for (const l of index.lines) for (const early of [false, true]) {
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
-    const r = new Ride(early ? withTrip(data, trips(table, 0)[0]) : data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
+    const r = new Ride(early ? withTrip(data, trips(table, 0)[0]) : data), LEN = lengthOf(data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
     assert.ok(lights.length > 3, l.file)
     lights.forEach((x, i) => { if (i) assert.ok(x.s > lights[i - 1].s, `${l.file}: signals out of order`) })
     // a waiting tram has its signal ahead of it
@@ -273,11 +292,11 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
   const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
   const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path)))
   let trams = 0, dropped = 0
-  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7]]) {
+  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7], [34, 17, 0], [35, 8, 4], [34, 12, 6]]) {
     const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
-    const r = new Ride(withTrip(files[mine].data, trip)), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
+    const r = new Ride(withTrip(files[mine].data, trip)), len = lengthOf(r.data), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
     trams += plan.trams.length; dropped += plan.dropped
-    const lights = r.data.lights!, lp = new LightPlan(lights, r, 33.4, plan.passes)
+    const lights = r.data.lights!, lp = new LightPlan(lights, r, len, plan.passes)
     // departure displays: every stop of ours has one, it names our tram while it stands there, and no tram touches it
     const platforms = planPlatforms(files, mine, r, day, plan)
     r.data.stops.slice(0, -1).forEach((stop, k) => {
@@ -296,9 +315,9 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
         const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
         assert.ok(!(Math.abs(q - before[i]) > 14.5), `${where}: tram ${i} jumps at ${t}`)
         before[i] = q
-        assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)
+        assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s, r.data.bus), `${where}: tram ${i} touches ours at ${t} s`)
       })
-      lights.forEach((l, i) => { if (s + 16.7 > l.s + .1 && s - 16.7 < l.end - .1) assert.equal(lp.at(i, t).tram, 'go', `${where}: signal ${i} at ${t}`) })
+      lights.forEach((l, i) => { if (s + len / 2 > l.s + .1 && s - len / 2 < l.end - .1) assert.equal(lp.at(i, t).tram, 'go', `${where}: signal ${i} at ${t}`) })
     }
     lights.forEach((_, i) => {
       let old = lp.at(i, 0).cross

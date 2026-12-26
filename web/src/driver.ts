@@ -12,7 +12,7 @@ const PEOPLE: [skin: string, hair: string, style: 'short' | 'long' | 'bun'][] = 
 export const DRIVERS = PEOPLE.length
 
 type P = [number, number, number]
-function build([skin, hair, style]: typeof PEOPLE[number]) {
+function build([skin, hair, style]: typeof PEOPLE[number], wheel: boolean) {
   const parts: THREE.BufferGeometry[] = []
   const add = (g: THREE.BufferGeometry, color: string) => {
     g = g.index ? g.toNonIndexed() : g
@@ -64,7 +64,7 @@ function build([skin, hair, style]: typeof PEOPLE[number]) {
     limb(TROUSERS, .055, [s * .13, 1.47, -2.94], [s * .13, 1.05, -3.02])
     limb(SHOE, .042, [s * .13, .985, -3.0], [s * .13, .985, -3.14])
   }
-  // left hand on the controller, right hand on the desk
+  // left hand on the controller, right hand on the desk; in a bus both on the steering wheel
   const arm = (shoulder: P, elbow: P, hand: P) => {
     limb(JACKET, .058, shoulder, elbow)
     const cuff = hand.map((v, i) => elbow[i] + (v - elbow[i]) * .84) as P
@@ -72,8 +72,11 @@ function build([skin, hair, style]: typeof PEOPLE[number]) {
     limb(SHIRT, .036, cuff, hand.map((v, i) => elbow[i] + (v - elbow[i]) * .92) as P)
     ball(skin, hand, [.042, .034, .055], 10)
   }
-  arm([-.2, 1.99, -2.6], [-.36, 1.83, -2.9], [-.54, 1.955, -3.27])
-  arm([.2, 1.99, -2.6], [.33, 1.8, -2.84], [.24, 1.775, -3.12])
+  if (wheel) for (const s of [-1, 1]) arm([s * .2, 1.99, -2.6], [s * .31, 1.78, -2.74], [s * .205, 1.77, -2.99])
+  else {
+    arm([-.2, 1.99, -2.6], [-.36, 1.83, -2.9], [-.54, 1.955, -3.27])
+    arm([.2, 1.99, -2.6], [.33, 1.8, -2.84], [.24, 1.775, -3.12])
+  }
 
   // head
   const z = lean(2.2) - .035
@@ -99,4 +102,4 @@ function build([skin, hair, style]: typeof PEOPLE[number]) {
 
 const made: THREE.BufferGeometry[] = []
 /** One of the DRIVERS people; all trams with the same number share the shape. */
-export const driverGeometry = (n: number) => made[n % DRIVERS] ??= build(PEOPLE[n % DRIVERS])
+export const driverGeometry = (n: number, bus = false) => made[n % DRIVERS + (bus ? DRIVERS : 0)] ??= build(PEOPLE[n % DRIVERS], bus)

@@ -134,7 +134,7 @@ function rounded({ a, b, y0, y1, r }: Opening, inset = 0): THREE.Vector2[] {
 
 // ---------------------------------------------------------------- parts
 
-class Kit {
+export class Kit {
   private parts: THREE.BufferGeometry[] = []
 
   add(g: THREE.BufferGeometry, color: string) {
@@ -165,22 +165,24 @@ class Kit {
   }
 }
 
-const paint = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#3c4248', shininess: 45 })
-const matt = new THREE.MeshLambertMaterial({ vertexColors: true })
+export const paint = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#3c4248', shininess: 45 })
+export const matt = new THREE.MeshLambertMaterial({ vertexColors: true })
 /** Strength of the light inside the tram, 0 to 1. The driver's cab, ahead of `from`, stays dark. */
 export const cabin = { value: 0 }
-const lit = (from: number) => {
+/** Lining lit by lamps at a height; the floor's underside and everything below `low` stay dark. */
+export const lit = (from: number, low = .9, lamp = 3.05) => {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true })
   m.onBeforeCompile = s => {
     s.uniforms.uCabin = cabin
     s.uniforms.uFrom = { value: from }
+    s.uniforms.uLamp = { value: new THREE.Vector2(low, lamp) }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vOut;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vOut = normal;')
     // a strip of lamps runs along the middle of the ceiling
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vOut; uniform float uCabin, uFrom;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vOut; uniform float uCabin, uFrom; uniform vec2 uLamp;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float face = max(0., dot(normalize(vOut).xy, normalize(vec2(0., 3.05) - vAt.xy)));
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .93, .78) * uCabin * (.3 + .5 * face) * step(.9, vAt.y)
+      float face = max(0., dot(normalize(vOut).xy, normalize(vec2(0., uLamp.y) - vAt.xy)));
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .93, .78) * uCabin * (.3 + .5 * face) * step(uLamp.x, vAt.y)
         * mix(.06, 1., smoothstep(uFrom - .1, uFrom + .1, vAt.z));`)
   }
   return m
@@ -188,8 +190,8 @@ const lit = (from: number) => {
 const saloon = lit(-9)
 /** Also for the driver. */
 export const saloonBehindCab = lit(-1.7)
-const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
-const glass = new THREE.MeshPhongMaterial({ color: '#4d6570', transparent: true, opacity: .2, specular: '#4a5458', shininess: 160, depthWrite: false, side: THREE.DoubleSide })
+export const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
+export const glass = new THREE.MeshPhongMaterial({ color: '#4d6570', transparent: true, opacity: .2, specular: '#4a5458', shininess: 160, depthWrite: false, side: THREE.DoubleSide })
 
 // ---------------------------------------------------------------- one half of a car
 

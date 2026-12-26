@@ -8,7 +8,7 @@ The result is a folder of static files. The web server runs no program of ours.
 ## Run it
 
     python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-    .venv/bin/python tools/build_data.py        # all 13 day and 4 night lines; downloads about 5 GB the first time
+    .venv/bin/python tools/build_data.py        # all 13 day and 4 night lines and bus 100; downloads about 5 GB the first time
     cd web && npm install && npm run dev
 
 `npm test` checks the motion and the built data.
@@ -46,6 +46,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/ride.ts` | Position and speed at any time, from the timetable |
 | `web/src/world.ts`, `worker.ts`, `format.ts` | Streaming and decoding |
 | `web/src/ptype.ts`, `tram.ts` | Model of the P 3.16 tram with trailer, and its movement along the track |
+| `web/src/bus.ts`, `trail.ts` | Model of an articulated bus, and how its rear follows the front (trial with line 100) |
 | `web/src/geo.ts` | Real-world position, for the Street View link |
 | `web/src/timetable.ts` | Departures for each kind of day, Munich time, public holidays |
 | `web/src/daylight.ts`, `atmosphere.ts` | Position of the sun; sky, shadows, windows and lamps by time of day |

@@ -4,7 +4,7 @@ import { SunLight } from 'three/addons/lights/SunLight.js'
 import { lampsAt, lightAt, sunAt, windowsAt } from './daylight.ts'
 import { cabin } from './ptype.ts'
 import type { Ride } from './ride.ts'
-import type { Tram } from './tram.ts'
+import type { Vehicle } from './tram.ts'
 
 const SPACING = 32, HEIGHT = 7.3      // street lamps hang from cross wires above the overhead line
 const LIT = 8, BEHIND = 48            // only the nearest lamps really light the street
@@ -30,10 +30,10 @@ export class Atmosphere {
   private power = 0
   private last = NaN
 
-  constructor(scene: THREE.Scene, tram: Tram, private date: Date) {
+  constructor(scene: THREE.Scene, tram: Vehicle, private date: Date) {
     scene.background = this.back
     scene.fog = this.fog
-    const { sun, head } = this
+    const { sun } = this
     sun.shadow.mapSize.set(2048, 2048)
     // Two shadow maps follow the view, a sharp one nearby and a coarse one up to this distance, where it fades out.
     sun.shadow.camera.far = SHADOWS
@@ -55,10 +55,16 @@ export class Atmosphere {
         }`,
     }))
     this.sky.renderOrder = -1
-    head.position.set(0, 1.3, -4.4)
-    head.target.position.set(0, -.6, -24)
-    tram.sections[0].add(head, head.target)
+    this.setVehicle(tram)
     this.root.add(this.hemisphere, sun, this.sky, ...this.street)
+  }
+
+  /** The headlight belongs to the vehicle of the ride. */
+  setVehicle(v: Vehicle) {
+    const [y, z] = v.nose
+    this.head.position.set(0, y, z)
+    this.head.target.position.set(0, -.6, z - 19.6)
+    v.sections[0].add(this.head, this.head.target)
   }
 
   setDate(date: Date) { this.date = date; this.last = NaN }

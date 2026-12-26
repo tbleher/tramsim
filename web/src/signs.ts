@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { textGeometry } from './letters.ts'
 import type { Ride } from './ride.ts'
-import { TRAM_LENGTH } from './tram.ts'
+import { lengthOf } from './traffic.ts'
 
 const letters = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#b8b8b8' })
 const board = new THREE.MeshLambertMaterial({ color: '#174a86' })
@@ -29,7 +29,7 @@ export function makeSigns(ride: Ride): THREE.Group {
   const all = new THREE.Group()
   for (const stop of ride.data.stops) {
     // far enough ahead to stay in view through the windscreen while the tram stands
-    const s = stop.s + TRAM_LENGTH / 2 + 17, p = ride.point(s), q = ride.point(s + 2), g = new THREE.Group()
+    const s = stop.s + lengthOf(ride.data) / 2 + 17, p = ride.point(s), q = ride.point(s + 2), g = new THREE.Group()
     g.position.set(p.x, p.z, -p.y)
     g.rotation.y = Math.atan2(-(q.x - p.x), q.y - p.y)      // local -z looks along the track
     const big = panel(stop.name, .62), y = 6.4 + big.h / 2, mast = 3

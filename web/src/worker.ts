@@ -12,7 +12,8 @@ export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string 
 
 const GROUND: Record<string, string> = {
   pavement: '#c4bfb4', sand: '#d5c9a8', grass: '#8fae6b', wood: '#6f9257', garden: '#9ab873', pitch: '#a9b98a', water: '#6d9bab', railbed: '#978d80',
-  plaza: '#cfc9bd', sidewalk: '#b5b0a7', path: '#cdc4b2', road: '#6f7277', cycleway: '#a8786c', platform: '#dad6cd',
+  plaza: '#cfc9bd', sidewalk: '#b5b0a7', kerb: '#d6d2c8', path: '#cdc4b2', road: '#6f7277', cycleway: '#a8786c', platform: '#dad6cd',
+  dashes: '#e6e6e2', marking: '#e6e6e2',
   track: '#63666b', grasstrack: '#86a564',
 }
 const hex = (s: string) => [1, 3, 5].map(i => Math.round(255 * (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2))
@@ -128,7 +129,13 @@ function paint(key: string, px: number, season: Season): ImageBitmap {
       if (!width) c.closePath()
     }
     c.fillStyle = c.strokeStyle = colors[kinds[kind]]
-    if (width) { c.lineWidth = width; c.stroke() } else c.fill('evenodd')
+    if (width) {
+      const marks = kinds[kind] === 'dashes' || kinds[kind] === 'marking'
+      c.setLineDash(kinds[kind] === 'dashes' ? [30, 60] : [])
+      c.lineCap = marks ? 'butt' : 'round'
+      c.lineWidth = width
+      c.stroke()
+    } else c.fill('evenodd')
   }
   c.restore()
   if (px >= 1024) {                                     // a little grain, or large areas give no sense of speed

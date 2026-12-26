@@ -1,0 +1,299 @@
+// A low-floor articulated city bus, 18 m long. A general type, not a particular make; no emblem.
+//
+// Two sections. The front one has its origin on the road below the front axle, the rear one below the rear axle;
+// -z is ahead, the doors are on the right (+x).
+import * as THREE from 'three'
+import { driverGeometry } from './driver.ts'
+import { textGeometry } from './letters.ts'
+import { glass, glow, Kit, lit, matt, paint } from './ptype.ts'
+import type { Track } from './ride.ts'
+import { BUS_LENGTH } from './traffic.ts'
+import { DRAWBAR, HITCH, NOSE, Trail, WHEELBASE } from './trail.ts'
+import type { Vehicle } from './tram.ts'
+
+const W = 2.55 / 2, SKIRT = .3, SILL = 1.02, HEAD = 2.42, TOP = 2.95, FLOOR = .36, ROUND = .16
+const ARCH = .56, TYRE = .48
+const JOINT = WHEELBASE + HITCH
+const TAIL = BUS_LENGTH - NOSE - JOINT - DRAWBAR          // rear axle to the back
+const C = {
+  blue: '#2c66ad', roof: '#d9dde0', band: '#1c2227', rubber: '#1d2023', dark: '#26292c', bellows: '#34373a', steel: '#8f979b', floor: '#565d63',
+  inside: '#d3d6d6', ceiling: '#e4e5e1', seat: '#28508c', shell: '#6d767c', pole: '#e2b32c', dash: '#2a2e31', red: '#c2261c', amber: '#ff9d1e', lamp: '#fff7dc',
+}
+const DOOR = { low: .38, high: 2.36 }
+interface Side { from: number; to: number; wheels: number[]; doors: [number, number][]; windows: [number, number][] }
+const FRONT = { from: -NOSE + ROUND, to: JOINT - .4, wheels: [0, WHEELBASE] }
+const REAR = { from: -DRAWBAR + .4, to: TAIL - ROUND, wheels: [0] }
+const SIDES: Record<'front' | 'rear', { right: Side; left: Side }> = {
+  front: {
+    right: { ...FRONT, doors: [[-2.3, -1.1], [2.05, 3.35]], windows: [[-.92, .5], [.62, 1.92], [3.48, 4.9], [5.02, 6.3]] },
+    left: { ...FRONT, doors: [], windows: [[-2.5, -1.2], [-1.0, .4], [.52, 1.92], [2.04, 3.44], [3.56, 4.9], [5.02, 6.3]] },
+  },
+  rear: {
+    right: { ...REAR, doors: [[-3.2, -1.9]], windows: [[-4.55, -3.33], [-1.77, -.4], [-.28, 1.1], [1.22, 2.6]] },
+    left: { ...REAR, doors: [], windows: [[-4.55, -3.2], [-3.08, -1.75], [-1.63, -.3], [-.18, 1.15], [1.27, 2.6]] },
+  },
+}
+const interiorFront = lit(-1.1, .3, 2.3), interiorRear = lit(-9, .3, 2.3)
+
+/** One long side: skirt with wheel arches, window band, cant rail; dir is +1 on the right. */
+function side(dir: 1 | -1, o: Side, skin: Kit, room: Kit, panes: Kit) {
+  // shapes are drawn as (z, y) and stood up
+  const stand = (s: THREE.Shape, x: number, d: number) => new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 14 })
+    .rotateY(-Math.PI / 2).translate(dir * x + d / 2, 0, 0)
+  const both = (s: () => THREE.Shape, color: string) => {
+    skin.add(stand(s(), W - .015, .03), color)
+    room.add(stand(s(), W - .045, .02), C.inside)
+  }
+  const cuts = [o.from, ...o.doors.flat(), o.to]
+  for (let i = 0; i < cuts.length; i += 2) both(() => {      // between the doors
+    const [a, b] = [cuts[i], cuts[i + 1]], s = new THREE.Shape()
+    s.moveTo(a, SILL); s.lineTo(a, SKIRT)
+    for (const w of o.wheels) if (w - ARCH > a && w + ARCH < b) {
+      s.lineTo(w - ARCH, SKIRT); s.lineTo(w - ARCH, TYRE)
+      s.absarc(w, TYRE, ARCH, Math.PI, 0, true)
+      s.lineTo(w + ARCH, SKIRT)
+    }
+    s.lineTo(b, SKIRT); s.lineTo(b, SILL)
+    return s
+  }, C.blue)
+  for (let i = 0; i < cuts.length; i += 2) both(() => {
+    const [a, b] = [cuts[i], cuts[i + 1]], s = new THREE.Shape()
+    s.moveTo(a, SILL); s.lineTo(b, SILL); s.lineTo(b, HEAD); s.lineTo(a, HEAD)
+    for (const [p, q] of o.windows) if (p > a && q < b) {
+      const h = new THREE.Path(), y0 = SILL + .04, y1 = HEAD - .05
+      h.moveTo(p, y0); h.lineTo(p, y1); h.lineTo(q, y1); h.lineTo(q, y0)
+      s.holes.push(h)
+      panes.box('#ffffff', .01, y1 - y0, q - p, dir * (W - .02), (y0 + y1) / 2, (p + q) / 2)
+    }
+    return s
+  }, C.band)
+  both(() => new THREE.Shape([[o.from, HEAD], [o.to, HEAD], [o.to, TOP - .12], [o.from, TOP - .12]].map(p => new THREE.Vector2(...p as [number, number]))), C.blue)
+  for (const [a, b] of o.doors) {                             // two leaves of glass
+    const m = (a + b) / 2, h = DOOR.high - DOOR.low
+    for (const [p, q] of [[a, m], [m, b]]) {
+      panes.box('#ffffff', .01, h, q - p - .06, dir * (W - .03), DOOR.low + h / 2, (p + q) / 2)
+      for (const z of [p + .025, q - .025]) skin.box(C.rubber, .04, h, .05, dir * (W - .025), DOOR.low + h / 2, z)
+      for (const y of [DOOR.low + .03, DOOR.high - .03]) skin.box(C.rubber, .04, .06, q - p, dir * (W - .025), y, (p + q) / 2)
+      room.rod(C.pole, .016, [dir * (W - .09), .9, p + .12], [dir * (W - .09), 1.6, p + .12])
+    }
+    skin.box(C.band, .04, HEAD - DOOR.high + .02, b - a, dir * (W - .025), (HEAD + DOOR.high) / 2, m)
+    skin.box(C.dark, .05, .09, b - a, dir * (W - .03), SKIRT + .035, m)
+    for (const z of [a - .07, b + .07]) room.rod(C.pole, .018, [dir * (W - .3), FLOOR, z], [dir * (W - .3), 2.32, z], 8)
+  }
+}
+
+/** Roof, lining, floor and ground clearance of a section between two z. */
+function hull(from: number, to: number, skin: Kit, room: Kit) {
+  const l = to - from, m = (from + to) / 2, r = .12
+  skin.box(C.roof, 2 * W - 2 * r, .05, l, 0, TOP - .025, m)
+  for (const s of [-1, 1]) skin.add(new THREE.CylinderGeometry(r, r, l, 10, 1, true, s > 0 ? 0 : Math.PI / 2 * 3, Math.PI / 2)
+    .rotateX(Math.PI / 2).scale(1, -1, 1).translate(s * (W - r), TOP - r, m).toNonIndexed(), C.roof)
+  for (const s of [-1, 1]) skin.box(C.roof, r, .03, l, s * (W - r / 2 - .02), TOP - r, m)
+  room.box(C.ceiling, 2 * W - .5, .03, l - .06, 0, 2.38, m)
+  for (const s of [-1, 1]) room.box(C.inside, .34, .03, l - .06, s * (W - .19), 2.33, m)
+  room.box(C.floor, 2 * W - .1, .04, l - .04, 0, FLOOR - .02, m)
+  skin.box(C.dark, 2 * W - .9, .2, l - .2, 0, FLOOR - .1, m)
+}
+const lights = (from: number, to: number, lamps: Kit) => { for (const s of [-1, 1]) lamps.box('#fff9ec', .1, .02, to - from, s * .62, 2.36, (from + to) / 2) }
+
+/** Bellows of one section; the joint is at z = joint, the section ends `gap` before it (dir +1) or behind it (-1). */
+function bellows(joint: number, dir: 1 | -1, skin: Kit, room: Kit) {
+  const gap = .4, n = 6
+  for (let i = 0; i < n; i++) {
+    const z = joint - dir * gap * (i + .5) / n, w = i % 2 ? W - .1 : W - .02, d = gap / n + .003
+    for (const s of [-1, 1]) skin.box(C.bellows, .07, 2.45, d, s * (w - .035), 1.63, z)
+    skin.box(C.bellows, 2 * w - .1, .07, d, 0, i % 2 ? 2.78 : 2.86, z)
+    skin.box(C.bellows, 2 * w - .1, .05, d, 0, .36, z)
+  }
+  room.add(new THREE.CylinderGeometry(1.05, 1.05, .02, 30).translate(0, FLOOR + .006 + (dir > 0 ? .004 : 0), joint), C.steel)
+  for (const s of [-1, 1]) room.rod(C.pole, .018, [s * .85, FLOOR, joint - dir * .55], [s * .85, 2.35, joint - dir * .55], 8)
+}
+
+/** Two seats side by side; h: how high the floor is there. */
+function seats(room: Kit, dir: 1 | -1, z: number, h = 0) {
+  if (h) room.box(C.shell, .98, h, .78, dir * (W - .55), FLOOR + h / 2, z)
+  for (const x of [W - .3, W - .76]) {
+    room.box(C.seat, .43, .07, .42, dir * x, FLOOR + h + .43, z, .06)
+    room.box(C.seat, .43, .56, .06, dir * x, FLOOR + h + .76, z + .24, .14)
+    room.box(C.shell, .45, .6, .025, dir * x, FLOOR + h + .75, z + .285, .14)
+    room.box(C.dark, .06, .4, .3, dir * x, FLOOR + h + .2, z)
+  }
+  room.rod(C.pole, .015, [dir * (W - .97), FLOOR + h + 1.0, z + .29], [dir * (W - .56), FLOOR + h + 1.05, z + .3])
+}
+
+function corner(x: number, z: number, skin: Kit) {
+  const s = Math.sign(x)
+  for (const [y0, y1, color] of [[SKIRT, SILL, C.blue], [SILL, HEAD, C.band], [HEAD, TOP - .06, C.blue]] as const)
+    skin.add(new THREE.CylinderGeometry(ROUND, ROUND, y1 - y0, 20).translate(x - s * ROUND, (y0 + y1) / 2, z), color)
+}
+
+function front(): THREE.Group {
+  const skin = new Kit(), room = new Kit(), panes = new Kit(), lamps = new Kit(), z = -NOSE
+  side(1, SIDES.front.right, skin, room, panes)
+  side(-1, SIDES.front.left, skin, room, panes)
+  hull(-NOSE + ROUND, JOINT - .4, skin, room)
+  lights(-1.0, JOINT - .7, lamps)
+  bellows(JOINT, 1, skin, room)
+
+  // face: apron, windscreen, brow with the destination
+  for (const s of [-1, 1]) skin.add(new THREE.CylinderGeometry(ROUND, ROUND, SILL - SKIRT, 20).translate(s * (W - ROUND), (SILL + SKIRT) / 2, z + ROUND), C.blue)
+  for (const s of [-1, 1]) skin.box(C.band, .05, HEAD - SILL, .06, s * (W - .04), (SILL + HEAD) / 2, z + ROUND - .02)
+  skin.box(C.blue, 2 * (W - ROUND), SILL - SKIRT, .05, 0, (SILL + SKIRT) / 2, z + .025)
+  panes.box('#ffffff', 2 * (W - .1), HEAD - SILL, .01, 0, (SILL + HEAD) / 2, z + .03)
+  skin.box(C.rubber, 2 * (W - .1), .05, .04, 0, SILL, z + .02)
+  skin.box(C.band, 2 * (W - .06), TOP - HEAD - .06, .3, 0, (TOP + HEAD) / 2 - .03, z + .17)
+  skin.box(C.dark, 2 * (W - .2), .12, .06, 0, SKIRT + .04, z + .02)
+  skin.box('#e9e9e4', .52, .11, .02, 0, .5, z - .01)            // plate without a number
+  for (const s of [-1, 1]) {
+    skin.box(C.dark, .5, .2, .03, s * .85, .72, z - .002)
+    lamps.disc(C.lamp, .075, .02, s * .98, .72, z - .02)
+    lamps.disc(C.lamp, .06, .02, s * .78, .72, z - .02)
+    lamps.box(C.amber, .06, .1, .02, s * 1.08, .72, z - .012)
+    // wipers and mirrors
+    skin.rod(C.rubber, .011, [s * .62, SILL + .04, z - .01], [s * .05, SILL + .16, z - .01])
+    skin.rod(C.dark, .022, [s * (W - .12), 2.5, z + .05], [s * (W + .12), 2.42, z - .28])
+    skin.box(C.dark, .2, .38, .1, s * (W + .1), 2.2, z - .3)
+  }
+
+  // driver's place on the left, on a platform
+  const x = -.62
+  room.box(C.shell, 1.15, .34, 1.62, x, FLOOR + .17, -1.75)
+  room.box(C.dash, 2 * W - .16, .36, .42, 0, 1.08, z + .27)
+  room.box(C.dash, 1.15, .1, .5, x, 1.27, z + .33, .3)
+  room.box(C.dash, .3, .5, .5, x + .55, 1.05, -2.15)
+  room.box('#10181c', .42, .02, .2, x, 1.345, z + .39, .5)
+  lamps.box('#8fd0ff', .3, .004, .1, x, 1.358, z + .395, .5)
+  room.box('#10181c', .24, .16, .02, x + .52, 1.42, z + .42, -.3)
+  room.box(C.shell, 1.15, 1.0, .04, x, FLOOR + .84, -.95)
+  panes.box('#ffffff', 1.12, .95, .01, x, 1.85, -.95)
+  room.box(C.shell, .04, .75, 1.0, x + .56, FLOOR + .72, -1.45)
+  const wheel = (g: THREE.BufferGeometry) => g.rotateX(-Math.PI / 2 + .45).translate(x, 1.5, -2.08)
+  room.add(wheel(new THREE.TorusGeometry(.22, .016, 8, 32)), C.rubber)
+  room.add(wheel(new THREE.CylinderGeometry(.06, .06, .03, 16).rotateX(Math.PI / 2)), C.rubber)
+  for (const a of [0, 2.2, 4.1]) room.add(wheel(new THREE.BoxGeometry(.2, .03, .012).translate(.11, 0, 0).rotateZ(a)), C.rubber)
+  room.rod(C.dark, .035, [x, 1.48, -2.09], [x, 1.1, -2.35], 8)
+  room.box(C.seat, .5, .1, .48, x, 1.2, -1.6)
+  room.box(C.seat, .5, .66, .09, x, 1.55, -1.33, .1)
+  room.box(C.dark, .2, .4, .2, x, .95, -1.6)
+
+  seats(room, 1, .05, .32); seats(room, -1, -.25, .32); seats(room, -1, .55, .32)
+  seats(room, 1, 1.4); seats(room, -1, 1.45)
+  for (const dir of [1, -1] as const) { seats(room, dir, 4.75, .32); seats(room, dir, 5.6, .32) }
+  for (const p of [.95, 2.6, 4.3]) room.rod(C.pole, .018, [-.35, FLOOR, p], [-.35, 2.36, p], 8)
+  room.box(C.shell, .3, .2, .16, .35, 1.35, -1.0)                // ticket reader beside the door
+  room.rod(C.pole, .018, [.35, FLOOR, -1.0], [.35, 2.36, -1.0], 8)
+  for (const s of [-1, 1]) room.rod(C.pole, .015, [s * .42, 2.08, -.7], [s * .42, 2.08, JOINT - .6])
+  skin.box(C.roof, 1.7, .24, 2.3, 0, TOP + .11, 1.6)              // air conditioning
+
+  const g = new THREE.Group()
+  g.add(skin.mesh(paint), room.mesh(interiorFront), lamps.mesh(glow, false), panes.mesh(glass, false))
+  return g
+}
+
+function rear(): THREE.Group {
+  const skin = new Kit(), room = new Kit(), panes = new Kit(), lamps = new Kit(), z = TAIL
+  side(1, SIDES.rear.right, skin, room, panes)
+  side(-1, SIDES.rear.left, skin, room, panes)
+  hull(-DRAWBAR + .4, TAIL - ROUND, skin, room)
+  lights(-DRAWBAR + .7, TAIL - .5, lamps)
+  bellows(-DRAWBAR, -1, skin, room)
+  for (const s of [-1, 1]) corner(s * W, z - ROUND, skin)
+  skin.box(C.blue, 2 * (W - ROUND), 1.3, .05, 0, SKIRT + .65, z - .025)
+  skin.box(C.band, 2 * (W - ROUND), HEAD - SKIRT - 1.3, .05, 0, (HEAD + SKIRT + 1.3) / 2, z - .025)
+  skin.box(C.blue, 2 * (W - ROUND), TOP - HEAD - .05, .05, 0, (TOP + HEAD) / 2 - .02, z - .025)
+  for (let i = 0; i < 6; i++) skin.box(C.dark, 1.5, .03, .02, 0, .62 + i * .08, z + .005)
+  for (const s of [-1, 1]) {
+    lamps.box('#8e1a14', .12, .34, .02, s * 1.0, 1.1, z + .004)
+    lamps.box('#a8661a', .12, .1, .02, s * 1.0, 1.34, z + .004)
+  }
+  room.box(C.shell, 2 * W - .12, .95, .75, 0, FLOOR + .47, TAIL - .5)          // engine below the last row
+  for (const dir of [1, -1] as const) { seats(room, dir, -.3, .32); seats(room, dir, .5, .32); seats(room, dir, 1.35, .32); seats(room, dir, 2.15, .32) }
+  seats(room, -1, -3.6); seats(room, -1, -2.6)
+  for (const p of [-3.2, -1.2]) room.rod(C.pole, .018, [-.35, FLOOR, p], [-.35, 2.36, p], 8)
+  for (const s of [-1, 1]) room.rod(C.pole, .015, [s * .42, 2.08, -DRAWBAR + .6], [s * .42, 2.08, 2.2])
+  skin.box(C.roof, 1.7, .24, 2.3, 0, TOP + .11, -1)
+  const g = new THREE.Group()
+  g.add(skin.mesh(paint), room.mesh(interiorRear), lamps.mesh(glow, false), panes.mesh(glass, false))
+  return g
+}
+
+function wheels() {
+  const k = new Kit()
+  for (const s of [-1, 1]) {
+    k.add(new THREE.CylinderGeometry(TYRE, TYRE, .28, 28).rotateZ(Math.PI / 2).translate(s * (W - .19), TYRE, 0), C.rubber)
+    k.add(new THREE.CylinderGeometry(.27, .27, .02, 20).rotateZ(Math.PI / 2).translate(s * (W - .05), TYRE, 0), C.steel)
+    k.add(new THREE.CylinderGeometry(.1, .1, .04, 14).rotateZ(Math.PI / 2).translate(s * (W - .045), TYRE, 0), C.dark)
+  }
+  k.rod(C.dark, .07, [-W + .3, TYRE, 0], [W - .3, TYRE, 0], 8)
+  return k.mesh(matt)
+}
+
+export class Bus implements Vehicle {
+  readonly root = new THREE.Group()
+  readonly sections = [front(), rear()]
+  readonly driver = new THREE.Mesh(driverGeometry(0, true), interiorFront)
+  readonly nose: [number, number] = [.8, -NOSE - .15]
+  readonly views = {
+    cab: { section: 0, eye: [-.62, 2.02, -1.62] as [number, number, number], look: [.04, -.2] as const },
+    seat: { section: 0, eye: [W - .34, 1.92, 4.7] as [number, number, number], look: [-.6, -.07] as const },
+  }
+  private steered = wheels()
+  private signs: THREE.Mesh[] = []
+  private trail?: Trail
+  private on?: Track
+
+  constructor() {
+    const middle = wheels(), back = wheels()
+    middle.position.z = WHEELBASE
+    this.driver.position.set(-.62, -.22, .9)
+    this.driver.castShadow = true
+    this.sections[0].add(this.steered, middle, this.driver)
+    this.sections[1].add(back)
+    this.root.add(...this.sections)
+  }
+
+  setDriver(n: number) { this.driver.geometry = driverGeometry(n, true) }
+
+  /** Lit letters on the front, beside the first door and at the back. */
+  setLine(line: string, destination: string) {
+    for (const m of this.signs) { m.removeFromParent(); m.geometry.dispose() }
+    const text = (t: string, size: number, width: number) => {
+      const g = textGeometry(t, size, .006)
+      g.computeBoundingBox()
+      const w = g.boundingBox!.max.x - g.boundingBox!.min.x
+      return w > width ? g.scale(width / w, 1, 1) : g
+    }
+    const ahead = new Kit(), behind = new Kit()
+    ahead.add(text(line, .27, .5).rotateY(Math.PI).translate(.8, 2.655, -NOSE + .012), C.amber)
+    ahead.add(text(destination, .2, 1.45).rotateY(Math.PI).translate(-.28, 2.655, -NOSE + .012), C.amber)
+    ahead.add(text(`${line} ${destination}`, .13, 1.2).rotateY(Math.PI / 2).translate(W + .004, 2.62, -.2), C.amber)
+    behind.add(text(line, .26, .6).translate(0, 2.1, TAIL + .006), C.amber)
+    this.signs = [ahead.mesh(glow, false), behind.mesh(glow, false)]
+    this.signs.forEach((m, i) => this.sections[i].add(m))
+  }
+
+  /** Put the middle of the bus at s. */
+  place(track: Track, s: number) {
+    if (this.on !== track) { this.trail = new Trail(track); this.on = track }
+    const { front, middle, rear } = this.trail!.axles(s, BUS_LENGTH)
+    aim(this.sections[0], middle, front)
+    const k = -HITCH / WHEELBASE
+    aim(this.sections[1], rear, { x: middle.x + (front.x - middle.x) * k, y: middle.y + (front.y - middle.y) * k, z: middle.z + (front.z - middle.z) * k }, true)
+    // the front wheels point along the lane
+    const p = track.point(s + BUS_LENGTH / 2 - NOSE + .8), body = Math.atan2(front.y - middle.y, front.x - middle.x)
+    const a = Math.atan2(p.y - front.y, p.x - front.x) - body
+    this.steered.rotation.y = Math.max(-.8, Math.min(.8, Math.atan2(Math.sin(a), Math.cos(a))))
+  }
+}
+
+type Spot = { x: number; y: number; z: number }
+const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), m = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0)
+/** Turn a section from its rear support towards the front one; its origin is the front one, or the rear one. */
+function aim(g: THREE.Object3D, back: Spot, front: Spot, atRear = false) {
+  f.set(front.x - back.x, front.z - back.z, back.y - front.y).normalize()
+  r.crossVectors(f, UP).normalize()
+  u.crossVectors(r, f)
+  const o = atRear ? back : front
+  g.position.set(o.x, o.z, -o.y)
+  g.quaternion.setFromRotationMatrix(m.makeBasis(r, u, f.negate()))
+}
