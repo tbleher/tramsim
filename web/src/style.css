@@ -20,6 +20,28 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 .card:hover { border-color: var(--ink); }
 .card label + label { margin-top: -.25rem; }
 .card label span { width: 4rem; }
+#modes { display: grid; grid-template-columns: 1fr 1fr; margin: .75rem 0 1rem; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
+#modes button { min-height: 2.5rem; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; }
+#modes button[aria-pressed="true"] { color: #fff; background: var(--ink); }
+#modes button:focus-visible { outline-offset: -3px; }
+#start[data-mode="line"] .route, #start[data-mode="route"] .line { display: none; }
+#route { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .6rem; margin-bottom: 1rem; }
+#route label { display: flex; gap: .6rem; align-items: center; grid-column: 1; }
+#route label span { flex: none; width: 2.8rem; }
+#route input { flex: 1; min-width: 0; min-height: 2.5rem; padding: 0 .6rem; font: inherit; color: var(--ink); background: #fff; border: 1px solid #c9d0d4; border-radius: 3px; }
+#route button { min-height: 2.5rem; padding: 0 1rem; font: inherit; border: 1px solid var(--ink); border-radius: 3px; cursor: pointer; }
+#swap { grid-column: 2; grid-row: 1 / 3; align-self: center; color: var(--ink); background: none; }
+#search { grid-column: 1 / -1; color: #fff; background: var(--ink); }
+#journeys { gap: .5rem; margin-bottom: 1rem; }
+#start[data-mode="route"] #journeys { display: grid; }
+#journeys p { margin: 0; }
+.journey { display: grid; gap: .5rem; width: 100%; padding: .75rem .9rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.chain { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chain .badge { font-size: 1rem; }
+.journey ol { display: grid; gap: .1rem; margin: 0; padding: 0; list-style: none; font-size: .9rem; color: #4d5c68; }
+.journey li { display: flex; gap: .7rem; }
+.journey time { font-variant-numeric: tabular-nums; }
 #when { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin-bottom: .75rem; }
 #when label { display: flex; flex: 1 1 13rem; gap: .6rem; align-items: center; }
 .ride:disabled { cursor: default; opacity: .55; }
@@ -37,6 +59,9 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #next { display: block; font-size: 1.15rem; line-height: 1.2; color: var(--amber); }
 #upcoming { grid-column: 1 / -1; list-style: none; margin: .25rem 0 0; padding: .4rem 0 0; border-top: 1px solid #2f475b; font-size: .9rem; }
 #upcoming li { display: flex; justify-content: space-between; gap: 1rem; color: #d5e0e8; }
+#upcoming li.then { color: var(--amber); }
+#upcoming li + li.then { margin-top: .3rem; padding-top: .3rem; border-top: 1px solid #2f475b; }
+#controls button:disabled { opacity: .45; cursor: default; }
 #upcoming time, #clock, #speed { font-variant-numeric: tabular-nums; }
 #controls { position: fixed; bottom: 2.4rem; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem;
   align-items: center; width: max-content; max-width: calc(100% - 2rem); padding: .5rem .6rem; background: var(--board); color: #fff; border-radius: 4px; }
@@ -51,7 +76,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 #credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }
 #credits a { color: inherit; }
-@media (max-width: 40rem) { #upcoming, #hint { display: none; } #controls { bottom: 5.2rem; } #controls button, #controls a { padding: 0 .55rem; } }
+@media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #controls { bottom: 5.2rem; } #controls button, #controls a { padding: 0 .55rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
 @media (max-width: 40rem) {
   #start { margin-top: 1rem; max-height: calc(100% - 8rem); }   /* the credits take four lines here */

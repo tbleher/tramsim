@@ -69,7 +69,10 @@ export function touching(a: Rail, sa: number, b: Rail, sb: number): boolean {
 }
 export { Rail }
 
-export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: number): Traffic {
+/** Where a passenger waits for the tram until a moment of the ride, before travelling with it. */
+export interface Stand { x: number; y: number; until: number }
+
+export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: number, stand?: Stand): Traffic {
   const rails = files.map(f => new Rail(new Track(f.data.path), f.data.bus))
   const ticks = Math.floor(ride.duration / TICK) + 1, own = Float64Array.from({ length: ticks }, (_, i) => ride.at(i * TICK).s)
   const punctual: Traffic['punctual'] = {}, shifts: Traffic['shifts'] = []
@@ -94,7 +97,9 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
     for (let k = from; k <= to; k++) {
       const s = whereabouts(run, start, ride.start + k * TICK)
       if (Number.isNaN(s)) continue
-      const i = rail.index(s), j = me.index(own[k]), d = Math.hypot(rail.x[i] - me.x[j], rail.y[i] - me.y[j])
+      const i = rail.index(s), j = me.index(own[k])
+      let d = Math.hypot(rail.x[i] - me.x[j], rail.y[i] - me.y[j])
+      if (stand && k * TICK < stand.until) d = Math.min(d, Math.hypot(rail.x[i] - stand.x, rail.y[i] - stand.y))
       if (d < SIGHT) list.push([k, s, d])
     }
     return list
@@ -145,7 +150,8 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
     const from = follows(files, line)
     if (from < 0) return
     const s = data.stops[0].s, i = rails[line].index(s), me = rails[mine]
-    if (!own.some(q => { const j = me.index(q); return Math.hypot(rails[line].x[i] - me.x[j], rails[line].y[i] - me.y[j]) < SIGHT })) return
+    const seen = stand && Math.hypot(rails[line].x[i] - stand.x, rails[line].y[i] - stand.y) < SIGHT
+    if (!seen && !own.some(q => { const j = me.index(q); return Math.hypot(rails[line].x[i] - me.x[j], rails[line].y[i] - me.y[j]) < SIGHT })) return
     const near = (t: number) => t > ride.start - 2 * LAYOVER && t < ride.start + ride.duration + 2 * LAYOVER
     const arrivals = lists[from].flatMap(([departure, profile]) => {
       if (!near(departure + files[from].table.profiles[profile].at(-1)!)) return []

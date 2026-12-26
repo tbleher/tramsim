@@ -5,9 +5,9 @@ import { Bus, placeSections, simpleBus } from './bus.ts'
 import type { Platform } from './departures.ts'
 import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
-import { Track, type Ride } from './ride.ts'
+import { Track } from './ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
-import { SIGHT, whereabouts, type Traffic } from './traffic.ts'
+import { SIGHT, whereabouts, type Stand, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
@@ -54,11 +54,11 @@ export class OtherTrams {
   private get simple() { return [this.far, this.panes, ...this.farBus.flatMap(b => [b.body, b.panes])] }
 
   /** Plan the trams and buses around a ride. */
-  start(mine: number, trip: Trip | undefined, day: number) {
+  start(mine: number, trip: Trip | undefined, day: number, stand?: Stand) {
     this.clear()
     this.ready = false
     const url = (f: string) => new URL(`${this.dir}${f}?v=${this.index.version}`, document.baseURI).href
-    this.worker.postMessage({ id: ++this.order, mine, trip, day, files: this.index.lines.map(l => [url(l.file), url(l.times)]) } satisfies Order)
+    this.worker.postMessage({ id: ++this.order, mine, trip, day, stand, files: this.index.lines.map(l => [url(l.file), url(l.times)]) } satisfies Order)
   }
 
   clear() {
@@ -67,10 +67,10 @@ export class OtherTrams {
     for (const p of this.pool) { p.used = -1; p.tram.root.visible = false }
   }
 
-  /** clock: seconds after midnight; s: where the passenger's tram is on its ride. */
-  update(clock: number, ride: Ride, s: number) {
+  /** clock: seconds after midnight; here: where the passenger is. */
+  update(clock: number, here: { x: number; y: number }) {
     if (!this.traffic) return
-    const here = ride.point(s), { runs, trams } = this.traffic
+    const { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
     let n = 0, buses = 0
     trams.forEach((o, i) => {

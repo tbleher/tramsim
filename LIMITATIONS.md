@@ -37,6 +37,15 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
   half of the trips on weekdays are shorter.
 - **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.
 
+## Connections
+
+- **Only trams and buses of the game**: no U-Bahn, no S-Bahn, and only trips along the full route. Real connections are often
+  faster, and in the evening some lines have long gaps (line 55 on weekdays from 20:14 to 0:15).
+- **Only stops**, no addresses or places, and at most three changes.
+- **Walks are not shown**: the passenger jumps to the next platform, and the clock moves on by the estimated time. The walk is
+  estimated from the distance as the crow flies, so a river or a railway in between is not noticed.
+- **At a change some other trams and buses may jump**, because the traffic is planned anew.
+
 ## Traffic lights and signs
 
 - **No pedestrian lights**, on purpose so far.

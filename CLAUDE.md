@@ -124,6 +124,17 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
   - Other buses are planned together with the trams (`traffic.ts`: `Rail.bus` sets length and width) and seen from both;
     `others.ts` draws them, simple ones beyond 110 m. Displays list them.
+- Connections from stop to stop (`web/src/journeys.ts`, pure; `planner.ts` is the form "Verbindung" on the start page). Not published yet.
+  - RAPTOR search in the browser over all timetables (39 kB compressed), at most four vehicles, 20 to 140 ms. Positions of the stops
+    are in `index.json` (`at`). Walks: up to 300 m as the crow flies, 450 m between platforms of the same name; 60 s to change.
+  - A further change must save 3 minutes; of the same lines at most three departures are offered. `easier()` moves a change to
+    where the walk is shortest.
+  - `tour` in `main.ts` is the connection being ridden. `change()` takes the passenger to the platform of the next vehicle
+    (`platform`), which one sees arriving; its ride simply runs from the moment one gets there. Waiting before the start of that ride
+    is left out, because the vehicle would stand on a stop that others still need.
+  - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
+  - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
+    jump at a change.
 - Departure displays (`web/src/departures.ts` plans, `displays.ts` draws): next three departures of all lines at a
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
@@ -165,6 +176,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Bus 100 as a local trial (36 rides in all), with lane markings along its route.
 - 2026-12-26: Other buses on the road, and bus lines 50 to 64 (62 rides in all, 2976 chunks,
   103.2 MB; not published yet).
+- 2026-12-26: Connections from stop to stop with changes (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

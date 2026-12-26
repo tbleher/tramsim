@@ -1,6 +1,6 @@
 # Munich by tram
 
-Pick a tram line, take a seat, and ride through a 3D Munich in the browser. Built from open data:
+Pick a tram line, or a connection from one stop to another, take a seat, and ride through a 3D Munich in the browser. Built from open data:
 LoD2 buildings, the DGM1 terrain model, OpenStreetMap, and the MVG timetable.
 
 The result is a folder of static files. The web server runs no program of ours.
@@ -54,6 +54,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/traffic.ts`, `traffic-worker.ts`, `others.ts` | The other trams: planning, and drawing them |
 | `web/src/driver.ts` | The driver |
 | `web/src/shopsigns.ts` | Names of shops and public buildings on the facades |
+| `web/src/journeys.ts`, `planner.ts` | Connections with changes from stop to stop, and their form on the start page |
 | `web/src/departures.ts`, `displays.ts` | Departure displays at the stops |
 | `web/src/sharpness.ts` | Fewer pixels on slow computers |
 | `web/src/lights.ts`, `lightposts.ts` | Traffic lights: when they change, and how they look |

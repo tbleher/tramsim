@@ -3,7 +3,7 @@ import { Atmosphere } from './atmosphere.ts'
 import { Displays } from './displays.ts'
 import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
-import { Ride, type LineData } from './ride.ts'
+import { Ride, type LineData, type State } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
 import { OtherTrams } from './others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './seasons.ts'
@@ -11,6 +11,8 @@ import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Bus } from './bus.ts'
 import { Tram, type Vehicle } from './tram.ts'
+import { walkTime, type Journey } from './journeys.ts'
+import { metres, Planner } from './planner.ts'
 import { lengthOf } from './traffic.ts'
 import { DAYS, departure, munichNow, nextTrip, nightOf, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
@@ -48,12 +50,28 @@ let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
+// A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
+let tour: { journey: Journey; day: number; leg: number } | null = null
+let platform: { eye: THREE.Vector3; heading: number; stop: number } | null = null
+const DOORS = 3, ALIGHT = 6           // s after the arrival until the passenger is on, or off
+
+/** Beside the doors at the front, looking to where the vehicle comes from. */
+function platformAt(r: Ride, stop: number) {
+  const s = r.data.stops[stop].s + lengthOf(r.data) / 2 + 1, p = r.point(s), q = r.point(s - 1), back = r.point(s - 45), l = Math.hypot(p.x - q.x, p.y - q.y) || 1
+  const x = p.x + (p.y - q.y) / l * PLATFORM, y = p.y - (p.x - q.x) / l * PLATFORM
+  return { eye: new THREE.Vector3(x, p.z + 1.75, -y), heading: Math.atan2(x - back.x, back.y - y), stop }
+}
+const PLATFORM = 3.1                  // m from the middle of the track
 
 function setView(v: View) {
   view = v
-  vehicle.driver.visible = v !== 'cab'                     // in the cab the passenger sits there
-  ;[yaw, pitch] = v === 'outside' ? [-2.6, .17] : vehicle.views[v].look
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === v))
+  vehicle.driver.visible = v !== 'cab' || !!platform       // in the cab the passenger sits there
+  ;[yaw, pitch] = platform ? [0, 0] : v === 'outside' ? [-2.6, .17] : vehicle.views[v].look
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.view === v))
+    b.disabled = !!platform
+  }
+  $('skip').textContent = platform ? 'Nicht warten' : 'Nächster Halt'
 }
 function setPaused(p: boolean) { paused = p; $('pause').textContent = p ? 'Weiter' : 'Pause' }
 function setRate(r: number) { rate = r; $('rate').textContent = `${r}×` }
@@ -65,13 +83,16 @@ async function getJson<T>(file: string, query = ''): Promise<T> {
 }
 
 let boarding = false
-async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
+/** clock: when the passenger comes to the platform for the next leg of the tour; without it the ride starts on board. */
+async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: number) {
   if (boarding) return
   boarding = true
+  const plan = tour
   const info = index.lines[i]
   try {
     $('message').textContent = 'Einsteigen …'
     const data = await getJson<LineData>(info.file, `?v=${index.version}`)
+    if (tour !== plan) return                            // got off meanwhile
     if (signs) { scene.remove(signs); disposeSigns(signs) }
     ride = new Ride(trip ? withTrip(data, trip) : data)
     signs = makeSigns(ride)
@@ -81,7 +102,9 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
     air.setRide(ride)
     world.setSeason(season)
     displays.set([])
-    others.start(i, trip, day)
+    if (tour && clock !== undefined) tour.leg++          // only now, as the display goes by the ride and the leg
+    platform = clock === undefined ? null : platformAt(ride, stop)
+    others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
     const next = data.bus ? bus ??= new Bus() : tram
@@ -89,12 +112,13 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
       vehicle = next
       scene.add(vehicle.root)
       air.setVehicle(vehicle)
-      setView(view)
     }
+    setView(view)
     document.querySelector('#views [data-view="cab"]')!.textContent = data.bus ? 'Fahrerplatz' : 'Fahrerstand'
     vehicle.setLine(data.line, data.headsign)
     vehicle.root.visible = true
-    t = Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
+    t = clock === undefined ? Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
+      : Math.min(Math.max(0, clock - ride.start), ride.arrivals[stop] - 8)      // the last seconds of the arrival are always seen
     waiting = true
     shown = ''
     setPaused(false)
@@ -106,19 +130,42 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
     $('message').textContent = ''
     $('hint').style.opacity = '1'
   } catch (e) {
+    if (tour) leave()
     $('message').textContent = `Die Linie konnte nicht geladen werden (${(e as Error).message}). Bitte noch einmal versuchen.`
   } finally { boarding = false }
 }
+function startTour(journey: Journey, day: number) {
+  if (boarding) return
+  tour = { journey, day, leg: 0 }
+  const { line, from, trip } = journey.legs[0]
+  board(line, 0, from, trip, day)
+}
+/** Off the vehicle and over to the platform of the next one. */
+function change() {
+  const clock = ride!.start + t, { line, from, trip, walk } = tour!.journey.legs[tour!.leg + 1]
+  board(line, 0, from, trip, tour!.day, clock + walkTime(walk))
+}
+function aboard() {
+  platform = null
+  shown = ''
+  setView(view)
+}
 function leave() {
   ride = null
+  tour = platform = null
   others.clear()
   $('hud').hidden = true
   $('start').hidden = false
-  $('rides').querySelector<HTMLButtonElement>('button')?.focus()
+  $($('start').dataset.mode === 'route' ? 'journeys' : 'rides').querySelector<HTMLButtonElement>('button')?.focus()
 }
 function skip() {
-  if (!ride) return
-  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, ride.data.stops.length - 1)
+  if (!ride || waiting) return
+  if (platform) {
+    t = Math.max(t, ride.arrivals[platform.stop] - 10)
+    sharpness.settle()
+    return
+  }
+  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, tour ? tour.journey.legs[tour.leg].to : ride.data.stops.length - 1)
   if (st.turning) { t = ride.duration; return }
   if (st.standing && st.stop === k) return
   t = ride.arrivals[k] - 6                              // see the last metres into the stop
@@ -135,10 +182,11 @@ let shown = ''
 function updateHud(r: Ride) {
   const st = r.at(t), stops = r.data.stops
   $('clock').textContent = clock(r.start + t, true)
-  $('speed').textContent = `${Math.round(st.v * 3.6)} km/h`
-  const key = `${st.stop}${st.standing}${st.turning}${st.done}${waiting}`
+  $('speed').textContent = platform ? 'Haltestelle' : `${Math.round(st.v * 3.6)} km/h`
+  const key = `${st.stop}${st.standing}${st.turning}${st.done}${waiting}${tour?.leg}${!!platform}`
   if (key === shown) return
   shown = key
+  if (tour) return showTour(r, tour.journey, tour.leg, st)
   $('label').textContent = waiting ? 'Umgebung wird geladen' : st.done || st.standing && st.stop === stops.length - 1 ? 'Endstation dieser Fahrt' : st.turning ? 'Wendeschleife' : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
   $('next').textContent = stops[st.stop].name
   $('upcoming').replaceChildren(...stops.slice(st.stop + 1, st.stop + 4).map((s, i) => {
@@ -150,9 +198,41 @@ function updateHud(r: Ride) {
   }))
 }
 
+const vehicleName = (l: Index['lines'][number]) => `${l.bus ? 'Bus' : 'Tram'} ${l.line} Richtung ${l.headsign}`
+/** The same board for a connection: it ends where the passenger gets off and names the next vehicle. */
+function showTour(r: Ride, { legs, walk }: Journey, k: number, st: State) {
+  const { from, to } = legs[k], next = legs[k + 1], stops = r.data.stops
+  const row = (text: string, time?: number, then = false) => {
+    const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('time')
+    a.textContent = text
+    b.textContent = time === undefined ? '' : clock(time)
+    if (then) li.className = 'then'
+    li.append(a, b)
+    return li
+  }
+  if (platform) {
+    $('label').textContent = waiting ? 'Umgebung wird geladen' : 'Umsteigen, warten auf'
+    $('next').textContent = vehicleName(index.lines[legs[k].line])
+    $('upcoming').replaceChildren(row(`Abfahrt ${stops[from].name}`, r.start + r.departures[from], true), ...legs[k].walk > 20 ? [row(`nach ${metres(legs[k].walk)} zu Fuß`)] : [])
+    return
+  }
+  const off = st.stop >= to
+  $('label').textContent = waiting ? 'Umgebung wird geladen' : off ? st.standing ? next ? 'Umsteigen' : walk ? 'Aussteigen' : 'Ziel erreicht' : `Nächster Halt, hier ${next ? 'umsteigen' : 'aussteigen'}`
+    : st.standing ? 'Aktueller Halt' : 'Nächster Halt'
+  $('next').textContent = stops[st.stop].name
+  $('upcoming').replaceChildren(...stops.slice(st.stop + 1, Math.min(st.stop + 4, to + 1)).map((s, i) => row(s.name, r.start + r.arrivals[st.stop + 1 + i])),
+    ...next ? [row(`${stops[to].name}: umsteigen in ${vehicleName(index.lines[next.line])}`, departure(next.trip, next.from), true)]
+      : [row(`${stops[to].name}: aussteigen${walk ? `, dann ${metres(walk)} zu Fuß` : ''}`, r.start + r.arrivals[to], true)])
+}
+
 // ---------------------------------------------------------------- frame
 const eye = new THREE.Vector3(), aim = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ')
 function placeCamera() {
+  if (platform) {
+    camera.position.copy(platform.eye)
+    camera.quaternion.setFromEuler(euler.set(pitch, platform.heading + yaw, 0))
+    return
+  }
   if (view === 'outside') {
     const mid = vehicle.sections[0]
     euler.setFromQuaternion(mid.quaternion)
@@ -186,9 +266,12 @@ function frame(now: number) {
   if (ride && !waiting && !paused && now - last < 200 && sharpness.frame(now - last)) resize()
   last = now
   if (ride && world) {
-    if (!paused && !waiting) t = Math.min(ride.duration, t + dt * rate)
-    const st = ride.at(t), here = ride.point(st.s)
-    const ahead = dist.map(d => ride!.point(Math.min(st.s + d, ride!.length)))
+    const end = tour && !platform ? ride.arrivals[tour.journey.legs[tour.leg].to] + ALIGHT : ride.duration
+    if (!paused && !waiting) t = Math.min(end, t + dt * rate)
+    if (platform && t >= ride.arrivals[platform.stop] + DOORS) aboard()
+    else if (tour && !platform && !waiting && !boarding && t >= end && tour.journey.legs[tour.leg + 1]) change()
+    const st = ride.at(t), s = platform ? ride.data.stops[platform.stop].s : st.s, here = platform ? { x: platform.eye.x, y: -platform.eye.z } : ride.point(s)
+    const ahead = dist.map(d => ride!.point(Math.min(s + d, ride!.length)))
     world.update(here, ahead)
     if (waiting && world.progress(here) === 1 && (others.ready || performance.now() - boarded > 5000)) {
       waiting = false
@@ -196,13 +279,13 @@ function frame(now: number) {
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }
     vehicle.place(ride, st.s)
-    others.update(ride.start + t, ride, st.s)
+    others.update(ride.start + t, here)
     displays.update(ride.start + t, here)
     lights?.update(t)
     placeCamera()
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
     if ((odd = !odd) || !air.shadows) {
-      air.follow(ride, st.s)
+      air.follow(ride, s)
       renderer.shadowMap.needsUpdate = air.shadows
     }
     updateHud(ride)
@@ -239,6 +322,11 @@ $('leave').onclick = leave
 const streetView = $<HTMLAnchorElement>('streetview'), gaze = new THREE.Vector3()
 function aimStreetView() {
   if (!ride) return
+  if (platform) {
+    camera.getWorldDirection(gaze)
+    streetView.href = streetViewUrl(index.origin[0] + platform.eye.x, index.origin[1] - platform.eye.z, gaze.x, -gaze.z)
+    return
+  }
   const s = ride.at(t).s + lengthOf(ride.data) / 2, p = ride.point(s), q = ride.point(s - 5)
   if (view === 'outside') gaze.set(p.x - q.x, 0, q.y - p.y); else camera.getWorldDirection(gaze)
   streetView.href = streetViewUrl(index.origin[0] + p.x, index.origin[1] + p.y, gaze.x, -gaze.z)
@@ -247,6 +335,7 @@ for (const n of ['pointerenter', 'pointerdown', 'focus'] as const) streetView.ad
 streetView.addEventListener('click', () => { aimStreetView(); setPaused(true) })
 addEventListener('keydown', e => {
   if (!ride || e.ctrlKey || e.metaKey || e.altKey) return
+  if ('123'.includes(e.key) && platform) return
   if (e.key === '1') setView('cab')
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
@@ -317,7 +406,7 @@ function rideCard(l: Index['lines'][number], i: number) {
   pick.onchange = () => fill(list.length ? Number(when.value) : undefined)                 // same tram, other stop
   when.onchange = () => { wish = departure(list[Number(when.value)], Number(pick.value)); show() }
   refresh.push(() => fill())
-  b.onclick = () => board(i, 0, Number(pick.value), list[Number(when.value)], Number($<HTMLSelectElement>('day').value))
+  b.onclick = () => { if (boarding) return; tour = null; board(i, 0, Number(pick.value), list[Number(when.value)], Number($<HTMLSelectElement>('day').value)) }
   return card
 }
 const loaded = new Map<string, Promise<Timetable>>()
@@ -363,7 +452,14 @@ async function init() {
   wish = now.time
   day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))
   day.value = String(now.day)
-  day.onchange = () => refresh.forEach(f => f())
+  const planner = new Planner({ index, times: getTimes, day: () => Number(day.value), clock, paint: paintBadge, start: startTour }, now.time)
+  day.onchange = () => { refresh.forEach(f => f()); planner.again() }
+  const modes = [...document.querySelectorAll<HTMLButtonElement>('#modes button')], setMode = (mode: string) => {
+    $('start').dataset.mode = mode
+    for (const b of modes) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+  }
+  for (const b of modes) b.onclick = () => setMode(b.dataset.mode!)
+  setMode('line')
   const seasons = $<HTMLSelectElement>('season')
   seasons.append(new Option(`Heute (${SEASONS[season].name})`, ''), ...Object.entries(SEASONS).map(([k, s]) => new Option(s.name, k)))
   seasons.value = ''                                     // browsers keep the last choice when a page is reloaded
@@ -380,7 +476,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

@@ -2034,8 +2034,9 @@ def main():
         info = {"line": line, "color": trip["color"], "headsign": trip["headsign"], "file": name,
                 "from": p["stops"][0]["name"], "to": p["stops"][-1]["name"], "minutes": round((p["stops"][-1]["arr"] - first) / 60),
                 **({"bus": True} if p.get("bus") else {}),
-                "stops": [s["name"] for s in p["stops"]]}
-        body = {**info, "step": TRACK_STEP,
+                "stops": [s["name"] for s in p["stops"]],
+                "at": [[round(float(x - ox)), round(float(y - oy))] for x, y in (p["xy"][round(q / TRACK_STEP)] for q in p["s"][:len(p["stops"])])]}
+        body = {**{k: v for k, v in info.items() if k != "at"}, "step": TRACK_STEP,
                 "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
                 "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])],
                 **({"turn": round(p["turn"], 1)} if p.get("turn") else {}),
