@@ -83,6 +83,9 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Published at `https://spiele.fam-bleher.de/tram/` by `tools/deploy_web.sh` (tests, build, rsync over ssh): **only when
   the user says so**. It touches only that folder. The game is not on the landing page yet, on the user's wish; do not
   add it unasked. `tools/htaccess` sets caching and compresses JSON there.
+- Resolution (`web/src/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
+  after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
+  failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -110,5 +113,6 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: First published, without a link from the landing page.
 - 2026-12-26: Drivers in uniform.
 - 2026-12-26: Shadows reach as far as the view.
+- 2026-12-26: The resolution recovers after slow moments.
 
 Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.

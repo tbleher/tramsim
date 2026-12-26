@@ -37,6 +37,6 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 ## Technical
 
 - **Only tested in Chrome on a computer**, not in Firefox or Safari and not on phones.
-- About 50 fps on integrated graphics at 1080p, with dips to 30 in dense areas.
+- On integrated graphics about 40 fps at 1080p with 85 % of the resolution, less in dense areas; about 53 fps at 720p.
 - The outside camera can clip into buildings.
 - `#line=` in the address counts rides, so its meaning changes when lines are added.

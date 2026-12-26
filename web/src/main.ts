@@ -5,6 +5,7 @@ import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
 import { OtherTrams } from './others.ts'
+import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
 import { DAYS, departure, munichNow, nextTrip, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
@@ -104,6 +105,7 @@ function skip() {
   const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, ride.data.stops.length - 1)
   if (st.standing && st.stop === k) return
   t = ride.arrivals[k] - 6                              // see the last metres into the stop
+  sharpness.settle()
 }
 
 // ---------------------------------------------------------------- display
@@ -149,19 +151,11 @@ function placeCamera() {
   camera.quaternion.copy(g.quaternion).multiply(turn.setFromEuler(euler.set(pitch, yaw, 0)))
 }
 
-// Slow graphics get fewer pixels rather than fewer frames.
-let sharpness = 1, slow = 0, count = 0
-function adapt(ms: number) {
-  slow += ms
-  if (++count < 60) return
-  const mean = slow / count
-  slow = count = 0
-  if (mean > 24 && sharpness > .6) { sharpness = Math.max(.6, sharpness - .15); resize() }
-}
-
+const sharpness = new Sharpness()
+let held = 0                          // share of the resolution fixed from the console, for measuring
 function resize() {
   const w = innerWidth, h = innerHeight
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * sharpness)
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * (held || sharpness.value))
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
@@ -172,7 +166,7 @@ let last = performance.now(), odd = false
 const dist = Array.from({ length: AHEAD / 50 }, (_, i) => 50 * (i + 1))
 function frame(now: number) {
   const dt = Math.min(.1, (now - last) / 1000)          // a hidden tab must not jump ahead
-  if (ride && !waiting && now - last < 200) adapt(now - last)
+  if (ride && !waiting && !paused && now - last < 200 && sharpness.frame(now - last)) resize()
   last = now
   if (ride && world) {
     if (!paused && !waiting) t = Math.min(ride.duration, t + dt * rate)
@@ -181,6 +175,7 @@ function frame(now: number) {
     world.update(here, ahead)
     if (waiting && world.progress(here) === 1 && (others.ready || performance.now() - boarded > 5000)) {
       waiting = false
+      sharpness.settle()
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }
     tram.place(ride, st.s)
@@ -351,7 +346,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, air, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, air, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

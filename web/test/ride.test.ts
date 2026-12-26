@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { Sharpness } from '../src/sharpness.ts'
 import { planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { departure, isHoliday, munichNow, nextTrip, trips, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
@@ -86,6 +87,36 @@ test('the sun rises and sets when it should', () => {
     const e = -20 + h * 3, a = lightAt(e), b = lightAt(e + .1)
     assert.ok(Math.abs(a.ambient - b.ambient) < .1 && Math.abs(a.strength - b.strength) < .1 && Math.abs(a.low[0] - b.low[0]) < 5)
   }
+})
+
+test('the resolution follows the speed of the computer', () => {
+  // ms per frame = base + pixels * share^2; returns the values over time, one per second
+  const drive = (q: Sharpness, seconds: number, cost: (share: number, t: number) => number) => {
+    const seen: number[] = []
+    let changes = 0
+    for (let t = 0, next = 0; t < seconds * 1000;) {
+      const ms = Math.max(16.7, cost(q.value, t))
+      t += ms
+      if (q.frame(ms)) changes++
+      if (t >= next) { seen.push(q.value); next += 1000 }
+    }
+    return { seen, changes, last: q.value }
+  }
+  const pc = (base: number, pixels: number) => (v: number) => base + pixels * v * v
+  // slow while loading, fast afterwards: nothing happens
+  assert.equal(drive(new Sharpness(), 60, (v, t) => t < 4500 ? 60 : pc(5, 10)(v)).changes, 0)
+  // a fast computer that was busy for a while gets its pixels back
+  const busy = drive(new Sharpness(), 120, (v, t) => t > 10000 && t < 25000 ? 45 : pc(5, 10)(v))
+  assert.ok(Math.min(...busy.seen) < 1 && busy.last === 1)
+  // the measured laptop settles at 85 % and stays there
+  const laptop = drive(new Sharpness(), 300, pc(15.7, 12.4))
+  assert.ok(laptop.last === .85 && laptop.changes === 1, JSON.stringify(laptop))
+  // a very slow one goes to the bottom and does not keep trying
+  const old = drive(new Sharpness(), 600, pc(20, 60))
+  assert.ok(old.last === .6 && old.changes === 3)
+  // one where the next level is always too much: tries become rare
+  const edge = drive(new Sharpness(), 1200, v => v > .7 ? 30 : 20)
+  assert.ok(edge.changes < 20 && edge.seen.filter(v => v === .7).length > 1100, `${edge.changes} changes`)
 })
 
 const dir = new URL('../public/data/', import.meta.url)
