@@ -55,7 +55,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the client draws each chunk's names on one texture and keeps it only within about 200 m.
 - Shop names (`shops()`, `facades()`, `shop_signs()`; drawn by `web/src/shopsigns.ts`): from OSM, as boards on the
   nearest free facade of the LoD2 buildings within 70 m of a line, in the chunk header (`shops`). Offices, surgeries and
-  shops below ground are left out. Button "Läden" and key L switch them; the choice is kept in `localStorage`.
+  shops below ground are left out. They are always shown, on the user's wish.
   Letters come from `signfont.json`; names with others are left out (add them in `tools/make_font.py`).
 - Traffic lights: `tram_signals()` and `car_lights()` place them, stored per ride in `line_*.json` (`lights`), so only
   crossings of the current line have them. OSM knows where lights exist; posts and sides are derived from the roads.
@@ -139,6 +139,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Names of shops, restaurants and public buildings on the facades, can be switched off.
 - 2026-12-26: Night lines N17, N19, N20 and N27 (34 rides in all; no new chunks were needed, 59.8 MB).
 - 2026-12-26: Seasons can be chosen: light, trees and grass.
+- 2026-12-26: Shop names are always on; the button "Läden" is gone.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

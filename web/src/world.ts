@@ -24,7 +24,6 @@ interface Chunk {
 
 export class World {
   readonly root = new THREE.Group()
-  showShops = true
   bytes = 0
   private chunks = new Map<string, Chunk>()
   private known = new Map<string, [number, number, number]>()
@@ -81,8 +80,8 @@ export class World {
       if (c.state === 'failed' && now > c.retryAt) this.request(c)
       if (c.names && !c.signs && d < SIGNS_ON) c.group!.add((c.signs = new StreetSigns(c.names, this.maxAnisotropy)).root)
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
-      if (c.shops && !c.boards && d < SIGNS_ON && this.showShops) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
-      else if (c.boards && (d > SIGNS_OFF || !this.showShops)) { c.boards.dispose(); c.boards = undefined }
+      if (c.shops && !c.boards && d < SIGNS_ON) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
+      else if (c.boards && d > SIGNS_OFF) { c.boards.dispose(); c.boards = undefined }
       const px = d < 130 ? 2048 : d < 350 ? 1024 : 512
       // sharpen when close; only go back down once clearly further away
       if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
