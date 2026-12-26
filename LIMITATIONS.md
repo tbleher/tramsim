@@ -11,7 +11,9 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **Diversions are left out**, both from the departures on offer and from the other trams and the displays.
 - **Trams and buses on a part of the route appear and vanish on the line** at their first and last stop, for example trams of
   line 25 at Großhesseloher Brücke. In reality they turn round there, and some use another platform of the stop.
-- **Some trips really go further**: line 55 to Putzbrunn, line 16 to St. Emmeram. In the game they end where they leave the built route.
+- **Some trips really go further**: most of line 55 to Putzbrunn, some of line 16 to St. Emmeram. Signs and displays show the real
+  destination, but in the game these rides end where they leave the built route, at Waldheimplatz and Effnerplatz. In the
+  opposite direction they begin where they join it.
 - **No live data**: delays and cancellations are not shown. Findings and open questions are in `LIVE_MODE.md`.
 - **Nights around public holidays**: the night after a holiday has its real timetable, but the night before one is that of the
   weekday, without the extra night trams. Around a holiday, other trams follow an ordinary weekday.
@@ -30,7 +32,7 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
 - **Only the buses of lines 50 to 64 and 100** are on the road.
-- **Buses appear at the first stop and vanish at the last.**
+- **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
 - **The U-turn at Odeonsplatz is tighter than a real bus can drive**, and its rear runs over the traffic island.
 - **Each ride loads the timetables of all lines** for the other vehicles, about 2.6 MB (0.9 MB without buses).
 - **A bus always has green**, also where a tram crosses at the same moment.
