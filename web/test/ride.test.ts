@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
+import { nextAt, planPlatforms } from '../src/departures.ts'
 import { planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { departure, isHoliday, munichNow, nextTrip, trips, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
@@ -228,6 +229,17 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
     const r = new Ride(withTrip(files[mine].data, trip)), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
     trams += plan.trams.length; dropped += plan.dropped
     const lights = r.data.lights!, lp = new LightPlan(lights, r, 33.4, plan.passes)
+    // departure displays: every stop of ours has one, it names our tram while it stands there, and no tram touches it
+    const platforms = planPlatforms(files, mine, r, day, plan)
+    r.data.stops.slice(0, -1).forEach((stop, k) => {
+      const at = r.point(stop.s), dep = r.start + r.departures[k]
+      const p = platforms.find(p => p.name === stop.name && Math.hypot(p.x - at.x, p.y - at.y) < 30 && p.next.some(n => n[1] === mine && Math.abs(n[0] - dep) < 2))
+      assert.ok(p, `${where}: no display for our tram at ${stop.name}`)
+      const row = nextAt(p, dep - 5, 9).find(x => x.line === mine)
+      assert.equal(row?.minutes, 0, `${where}, ${stop.name}`)
+    })
+    for (const p of platforms) for (const [x, y] of [p.ahead, ...p.beside.map(b => b[0])].filter(x => x !== undefined)) for (const rail of rails)
+      for (let i = 0; i < rail.x.length; i++) assert.ok(Math.abs(rail.x[i] - x) > 1.7 || Math.abs(rail.y[i] - y) > 1.7 || Math.hypot(rail.x[i] - x, rail.y[i] - y) > 1.7, `${where}: display on the track at ${p.name}`)
     const before = plan.trams.map(() => NaN)
     for (let t = 0; t < r.duration; t++) {
       const s = r.at(t).s

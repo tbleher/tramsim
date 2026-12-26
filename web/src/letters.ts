@@ -8,12 +8,12 @@ const font = new Font(fontData as unknown as ConstructorParameters<typeof Font>[
 type Glyphs = Record<string, { ha: number; o?: string }>
 const { glyphs, resolution } = fontData as unknown as { glyphs: Glyphs; resolution: number }
 
-/** The same letters on a canvas: centred on x, y is the middle of the capitals; squeezed to fit maxWidth. */
-export function drawText(c: OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, size: number, maxWidth: number) {
+/** The same letters on a canvas: y is the middle of the capitals; squeezed to fit maxWidth. */
+export function drawText(c: OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, size: number, maxWidth: number, align: 'left' | 'center' | 'right' = 'center') {
   const k = size / resolution, letters = [...text].map(ch => glyphs[ch] ?? glyphs['?'])
   const width = letters.reduce((w, g) => w + g.ha * k, 0), squeeze = Math.min(1, maxWidth / width)
   c.save()
-  c.translate(x - width * squeeze / 2, y + size * .36)
+  c.translate(x - width * squeeze * { left: 0, center: .5, right: 1 }[align], y + size * .36)
   c.scale(k * squeeze, -k)
   c.beginPath()
   let left = 0

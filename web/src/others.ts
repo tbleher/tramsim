@@ -1,6 +1,7 @@
 // Draws the other trams: detailed ones nearby, simple shapes in the distance.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Platform } from './departures.ts'
 import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track, type Ride } from './ride.ts'
@@ -14,8 +15,8 @@ const SECTIONS = 4, MOST = 24         // simple trams drawn at once
 
 export class OtherTrams {
   readonly root = new THREE.Group()
-  /** Told when a plan is ready; the traffic lights need it. */
-  onPlan?: (t: Traffic) => void
+  /** Told when a plan is ready; the traffic lights and displays need it. */
+  onPlan?: (t: Traffic, platforms: Platform[]) => void
   traffic?: Traffic
   ready = true                        // nothing is being planned
   private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
@@ -33,13 +34,13 @@ export class OtherTrams {
     this.panes = new THREE.InstancedMesh(panes, this.paneMaterial, MOST * SECTIONS)
     for (const o of [this.far, this.panes]) { o.frustumCulled = false; o.count = 0; this.root.add(o) }
     this.worker.onmessage = (e: MessageEvent<Plan>) => {
-      const { id, traffic, paths, error } = e.data
+      const { id, traffic, platforms, paths, error } = e.data
       if (id !== this.order) return                    // the passenger has changed trams meanwhile
       this.ready = true
       if (!traffic) return console.warn('no other trams:', error)
       if (!this.tracks.length) this.tracks = paths!.map(p => new Track(p))
       this.traffic = traffic
-      this.onPlan?.(traffic)
+      this.onPlan?.(traffic, platforms!)
     }
     this.worker.onerror = () => { this.ready = true }
   }

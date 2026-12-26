@@ -86,6 +86,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Resolution (`web/src/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
+- Departure displays (`web/src/departures.ts` plans, `displays.ts` draws): next three departures of all lines at a
+  platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
+  stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
+  Larger and brighter than the real ones on purpose, and without the MVG logo.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -114,5 +118,6 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Drivers in uniform.
 - 2026-12-26: Shadows reach as far as the view.
 - 2026-12-26: The resolution recovers after slow moments.
+- 2026-12-26: Departure displays at all platforms near the ridden line.
 
 Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.

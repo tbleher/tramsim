@@ -8,6 +8,7 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
   departure and vanish after arrival. Idea: take the loops from the tram tracks in OpenStreetMap and drive through them.
 - **Only trips along the full, usual route.** Short runs and diversions are left out, both from the departures on offer
   and from the other trams. This matters most on line 25, where many trips turn back at Großhesseloher Brücke.
+  The departure displays do not list them either.
 - **No night lines.**
 - **A typical week, not the calendar.** Each line uses its own regular week with the most trips, because building sites
   change the timetable. A line can be offered on days when it does not run at present (line 29, for example). Christmas
@@ -24,6 +25,8 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **No pedestrian lights**, on purpose so far.
 - **Only crossings along the ridden line have lights.** Those on other lines nearby stay empty.
 - **Lights ignore trams that cross our way**; they follow our tram and others in our direction or against it.
+- **Departure displays** stand at a fixed distance from the track at every platform; whether and where a stop really has
+  one is not in the data. Some may touch a building or a tree. Late in the evening they do not show the next morning.
 - **Positions are guessed.** OpenStreetMap knows where lights and street names are, not where the posts stand; switching
   times are invented. At large squares a post may stand in an odd place.
 

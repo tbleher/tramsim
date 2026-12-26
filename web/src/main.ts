@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Atmosphere } from './atmosphere.ts'
+import { Displays } from './displays.ts'
 import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
 import { Ride, type LineData } from './ride.ts'
@@ -36,7 +37,7 @@ air.setTime(today.time)
 scene.add(air.root)
 
 // ---------------------------------------------------------------- state
-let index: Index, world: World, others: OtherTrams
+let index: Index, world: World, others: OtherTrams, displays: Displays
 let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
@@ -74,6 +75,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
     lights = new TrafficLights(ride)
     scene.add(signs, lights.root)
     air.setRide(ride)
+    displays.set([])
     others.start(i, trip, day)
     boarded = performance.now()
     tram.setLine(data.line, data.headsign)
@@ -180,6 +182,7 @@ function frame(now: number) {
     }
     tram.place(ride, st.s)
     others.update(ride.start + t, ride, st.s)
+    displays.update(ride.start + t, here)
     lights?.update(t)
     placeCamera()
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
@@ -322,8 +325,9 @@ async function init() {
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
   others = new OtherTrams(index, DATA)
-  others.onPlan = traffic => lights?.setTraffic(traffic.passes)
-  scene.add(others.root)
+  displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())
+  others.onPlan = (traffic, platforms) => { lights?.setTraffic(traffic.passes); displays.set(platforms) }
+  scene.add(others.root, displays.root)
   const names = [...new Set(index.lines.map(l => l.line))]
   $('lines').replaceChildren(...names.map(name => {
     const b = document.createElement('button')
@@ -346,7 +350,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, air, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },
