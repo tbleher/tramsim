@@ -9,7 +9,7 @@ import { OtherTrams } from './others.ts'
 import { Sharpness } from './sharpness.ts'
 import { disposeSigns, makeSigns } from './signs.ts'
 import { Tram, TRAM_LENGTH } from './tram.ts'
-import { DAYS, departure, munichNow, nextTrip, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
+import { DAYS, departure, munichNow, nextTrip, nightOf, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -251,13 +251,13 @@ addEventListener('keydown', e => {
 })
 
 // ---------------------------------------------------------------- start
-/** Line number on the line's colour; some official colours are light, line 28 is white. */
+/** Line number on the line's colour; some official colours are light, line 28 is white; night lines are black. */
 function paintBadge(e: HTMLElement, color: string) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
   const light = .299 * r + .587 * g + .114 * b
   e.style.background = color
   e.style.color = light > 150 ? 'var(--ink)' : '#fff'
-  e.style.boxShadow = light > 240 ? 'inset 0 0 0 1px #8a969e' : ''
+  e.style.boxShadow = light > 240 || light < 20 ? 'inset 0 0 0 1px #8a969e' : ''
 }
 
 let wish = 0                          // time of day the passenger wants to leave, s
@@ -266,7 +266,7 @@ let refresh: (() => void)[] = []      // the cards on show, to be called when th
 /** Start page: show the rides of one line, one per direction. */
 function chooseLine(name: string) {
   refresh = []
-  for (const b of $('lines').children) b.setAttribute('aria-pressed', String(b.textContent === name))
+  for (const b of $('lines').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name))
   $('rides').replaceChildren(...index.lines.flatMap((l, i) => l.line === name ? [rideCard(l, i)] : []))
 }
 /** One direction: where to get on, and which departure. */
@@ -298,7 +298,10 @@ function rideCard(l: Index['lines'][number], i: number) {
     if (!table) return
     const stop = Number(pick.value)
     list = trips(table, Number($<HTMLSelectElement>('day').value))
-    when.replaceChildren(...list.map((t, k) => new Option(clock(departure(t, stop)), String(k))))
+    when.replaceChildren(...list.map((t, k) => {
+      const time = departure(t, stop), night = nightOf(time, Number($<HTMLSelectElement>('day').value))
+      return new Option(clock(time) + (night && ` (${night})`), String(k))
+    }))
     if (!list.length) when.append(new Option('fährt an diesem Tag nicht'))
     b.disabled = when.disabled = !list.length
     if (list.length) when.value = String(chosen ?? nextTrip(list, stop, wish))
@@ -350,6 +353,8 @@ async function init() {
     b.onclick = () => chooseLine(name)
     return b
   }))
+  const gap = document.createElement('i')                 // night lines start a new row
+  $('lines').insertBefore(gap, $('lines').children[names.findIndex(n => n.startsWith('N'))] ?? null)
   const now = today, day = $<HTMLSelectElement>('day')
   wish = now.time
   day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))

@@ -1,7 +1,7 @@
 // What the departure displays at the stops show, and where they stand. Pure maths, planned together with the other trams.
 import { Track, type Ride } from './ride.ts'
 import { TRAM_LENGTH, Rail, type LineFiles, type Traffic } from './traffic.ts'
-import { departure, trips } from './timetable.ts'
+import { departure, tripsAround } from './timetable.ts'
 
 const SAME = 30                     // m; stops of the same name and direction this close share their departures
 const SPOT = 8                      // m; but trams that stop further apart than this get displays of their own
@@ -32,7 +32,7 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
     else groups.push({ name: stop.name, line, s: stop.s, x: p.x, y: p.y, a, calls: [[line, i]] })
   }))
 
-  const lists = files.map(f => trips(f.table, day)), shift = new Map(traffic.shifts.map(([l, start, by]) => [`${l} ${start}`, by]))
+  const lists = files.map(f => tripsAround(f.table, day)), shift = new Map(traffic.shifts.map(([l, start, by]) => [`${l} ${start}`, by]))
   const posts = (ride.data.lights ?? []).flatMap(l => [l.at, ...l.cars.map(c => [c[0], c[1], c[2]])])
   const out: Platform[] = []
   for (const g of groups) {

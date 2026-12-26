@@ -12,6 +12,16 @@ export interface Trip { times: number[]; start: number }
 export function trips(t: Timetable, day: number): Trip[] {
   return t.lists[t.days[day]].map(([start, p]) => ({ start, times: t.profiles[p] }))
 }
+/** Trips of a day with those of the night before and of the next morning, all on the clock of that day, in order.
+ *  Which weekday a holiday falls on is not known: ordinary weekdays are taken around it. */
+export function tripsAround(t: Timetable, day: number): Trip[] {
+  const before = day === 7 ? 0 : (day + 6) % 7, after = day === 7 ? 0 : (day + 1) % 7
+  return [
+    ...trips(t, before).filter(x => x.start >= 86400).map(x => ({ ...x, start: x.start - 86400 })),
+    ...trips(t, day),
+    ...trips(t, after).map(x => ({ ...x, start: x.start + 86400 })),
+  ]
+}
 /** Departure at a stop, s after midnight of the day the trip belongs to. */
 export const departure = (t: Trip, stop: number) => t.start + t.times[2 * stop + 1]
 
@@ -25,11 +35,15 @@ export function nextTrip(list: Trip[], stop: number, time: number): number {
   return Math.max(0, list.findIndex(t => departure(t, stop) >= time))
 }
 
-/** Kind of day and time in Munich. The night until 4 o'clock belongs to the day before, as in the timetable. */
+/** Name of the night in which a trip after midnight runs, '' for all others. */
+export const nightOf = (time: number, day: number) => time < 86400 ? '' : day === 7 ? 'Nacht danach' : `Nacht auf ${DAYS[(day + 1) % 7]}`
+
+const DAWN = 4.5 * 3600             // s; the first day trams leave now, the last night trams are on their way
+/** Kind of day and time in Munich. The time before DAWN belongs to the day before, as in the timetable. */
 export function munichNow(now = new Date()): { day: number; time: number; date: Date } {
   const part = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' })
     .formatToParts(now).map(p => [p.type, Number(p.value)]))
-  const night = part.hour < 4, date = new Date(Date.UTC(part.year, part.month - 1, part.day - (night ? 1 : 0)))
+  const night = (part.hour * 60 + part.minute) * 60 < DAWN, date = new Date(Date.UTC(part.year, part.month - 1, part.day - (night ? 1 : 0)))
   return { date, day: isHoliday(date) ? 7 : (date.getUTCDay() + 6) % 7, time: (part.hour + (night ? 24 : 0)) * 3600 + part.minute * 60 + part.second }
 }
 

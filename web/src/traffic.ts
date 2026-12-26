@@ -3,7 +3,7 @@
 // All trams follow the timetable, which is only good to half a minute, so some would touch where lines share or
 // cross tracks. Such a tram runs a little earlier or later all day; the passenger's own tram never changes.
 import { Ride, Track, type LineData } from './ride.ts'
-import { withTrip, type Timetable } from './timetable.ts'
+import { tripsAround, withTrip, type Timetable } from './timetable.ts'
 
 export const TRAM_LENGTH = 33.4
 export const SIGHT = 650            // m; the haze hides everything further away
@@ -68,6 +68,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   const ticks = Math.floor(ride.duration / TICK) + 1, own = Float64Array.from({ length: ticks }, (_, i) => ride.at(i * TICK).s)
   const punctual: Traffic['punctual'] = {}, shifts: Traffic['shifts'] = []
   const runs: Run[] = [], known = new Map<string, number>()
+  const lists = files.map(({ table }) => tripsAround(table, day).map(t => [t.start, table.profiles.indexOf(t.times)] as const))
   const runOf = (line: number, profile: number) => {
     const key = `${line} ${profile}`
     let k = known.get(key)
@@ -95,7 +96,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
 
   const wanted: { departure: number; run: number; start: number; nearest: number }[] = []
   files.forEach(({ table }, line) => {
-    for (const [departure, profile] of table.lists[table.days[day]]) {
+    for (const [departure, profile] of lists[line]) {
       const start = departure - (ride.data.stops[0].dep - ride.start)              // trams wait before they leave
       if (start > ride.start + ride.duration + 200 || start + table.profiles[profile].at(-1)! + 400 < ride.start) continue
       if (line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue        // that is us
@@ -133,19 +134,19 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
   // Between arriving and leaving again trams wait at the first stop. The timetable does not say which tram takes which
   // trip: here the one that came last, so that no two have to stand at the same place.
   const wait = ride.data.stops[0].dep - ride.start, end = (k: number, start: number) => start + (runs[k].s.length - 1) * STEP
-  files.forEach(({ data, table }, line) => {
+  files.forEach(({ data }, line) => {
     const from = follows(files, line)
     if (from < 0) return
     const s = data.stops[0].s, i = rails[line].index(s), me = rails[mine]
     if (!own.some(q => { const j = me.index(q); return Math.hypot(rails[line].x[i] - me.x[j], rails[line].y[i] - me.y[j]) < SIGHT })) return
     const near = (t: number) => t > ride.start - 2 * LAYOVER && t < ride.start + ride.duration + 2 * LAYOVER
-    const arrivals = files[from].table.lists[files[from].table.days[day]].flatMap(([departure, profile]) => {
+    const arrivals = lists[from].flatMap(([departure, profile]) => {
       if (!near(departure + files[from].table.profiles[profile].at(-1)!)) return []
       const tram = placed.get(`${from} ${departure}`)
       return [end(runOf(from, profile), tram ? tram.start : departure - wait)]
     }).sort((a, b) => a - b)
     let before = -Infinity
-    for (const [departure, profile] of table.lists[table.days[day]]) {
+    for (const [departure, profile] of lists[line]) {
       const key = `${line} ${departure}`, tram = placed.get(key), start = tram?.start ?? departure - wait, last = before
       before = start
       if (!near(start) || left.has(key) || line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60) continue

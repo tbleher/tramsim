@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn open data into small static files the browser can stream.
 
-    .venv/bin/python tools/build_data.py                     # all day lines
+    .venv/bin/python tools/build_data.py                     # all day and night lines
     .venv/bin/python tools/build_data.py --route 19
     .venv/bin/python tools/build_data.py --route "19:Karlsplatz:Max-Weber-Platz"
 
@@ -45,6 +45,8 @@ CITY = "47.95,11.35,48.30,11.80"       # south, west, north, east
 CHUNK = 250          # chunk edge length in m
 GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
+DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
+NIGHT_LINES = "N17 N19 N20 N27".split()
 TRACK_STEP = 2.5     # spacing of track points in m
 RUNOUT = 150         # track kept beyond the first and last stop in m
 TO_UTM = Transformer.from_crs(4326, 25832, always_xy=True)
@@ -158,8 +160,14 @@ def load_gtfs(lines):
         for row in r:
             if row[trip_] in trips:
                 times[row[trip_]].append((int(row[seq_]), sys.intern(row[stop_]), secs(row[arr_]), secs(row[dep_])))
-    for v in times.values():
+    # Trips in the small hours are filed under the new day; here they belong to the evening before and count beyond 24 h.
+    # The last night trams leave after the first day trams, so the limit depends on the line.
+    late = set()
+    for trip, v in times.items():
         v.sort()
+        if v[0][3] < (12 if trips[trip][0][0] in NIGHT_LINES else 4) * 3600:
+            late.add(trip)
+            times[trip] = [(i, stop, arr + 86400, dep + 86400) for i, stop, arr, dep in v]
     best = {}
     for trip, v in times.items():
         key, shape, *_ = trips[trip]
@@ -192,8 +200,11 @@ def load_gtfs(lines):
                for l, d in out if l == line}
         service = collections.Counter(trips[t][3] for v in fit.values() for t in v)
         dates = typical_days(runs, service)
+        # the morning after each of them; Monday follows Sunday, so that the week closes
+        after = dates[1:7] + [dates[0], dates[7] and dates[7] + datetime.timedelta(1)]
         for d, v in fit.items():
-            out[line, d]["days"] = [sorted((times[t] for t in v if day and trips[t][3] in runs[day]), key=lambda x: x[0][3]) for day in dates]
+            out[line, d]["days"] = [sorted((times[t] for t in v if day and trips[t][3] in runs[next_ if t in late else day]), key=lambda x: x[0][3])
+                                    for day, next_ in zip(dates, after)]
         log(f"line {line}: week of {dates[0]}, holiday {dates[7]}, trips per day {[sum(len(out[line, d]['days'][k]) for d in fit) for k in range(8)]}")
     return out
 
@@ -1396,10 +1407,10 @@ def ground_layers(shapes, tree, cx, cy, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day lines)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day and night lines)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or ["12", "14", "16", "17", "18", "19", "20", "21", "23", "25", "27", "28", "29"])]
+    routes = [r.split(":") for r in (args.route or [*DAY_LINES, *NIGHT_LINES])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
 

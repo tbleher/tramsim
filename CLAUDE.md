@@ -41,7 +41,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Other buildings across the track are opened up to a clear height.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
-- Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines.
+- Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day and 4 night lines (`NIGHT_LINES`).
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -65,7 +65,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
   `web/src/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
   regular week with most trips along the built route, because building sites change the timetable. Only trips over
   exactly the built route are offered; short runs and diversions are left out. Times after midnight belong to the day
-  before and count beyond 24 h. The holiday rules exist twice: `holidays()` in Python and `isHoliday()` in the client.
+  before and count beyond 24 h. MVG files trips of the small hours under the new day (all of N17 to N27, some of line 29);
+  `load_gtfs()` moves them to the evening before. The page changes the day at 4:30 (`DAWN`), between the last night trams
+  and the first day trams. These overlap, so other trams and displays use `tripsAround()`: the day, the night before and
+  the next morning. The list of departures names the night ("Nacht auf Samstag"). The holiday rules exist twice: `holidays()` in Python and `isHoliday()` in the client.
   The times in `line_*.json` (the trip nearest noon) are only used with `#line=`.
 - Light: `web/src/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and
   `web/src/atmosphere.ts` (sky, fog, sun, lamps). The season is that of today, whatever weekday is chosen.
@@ -117,7 +120,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-25: Lines 16, 17 and 18 added (8 rides, 931 chunks, 36.4 MB). Timetable step reads `stop_times.txt` in two
   passes (70 MB of memory instead of 6 GB). All 13 day lines are estimated at about 64 MB.
 - 2026-12-25: Start page: choose the line, then direction and stop. All 13 day lines built (12, 14, 16 to 21, 23, 25, 27
-  to 29: 26 rides, 1571 chunks, 59.3 MB). Night lines are not included.
+  to 29: 26 rides, 1571 chunks, 59.3 MB).
 - 2026-12-25: Street name signs (687 posts, 1531 plates).
 - 2026-12-25: Tram signals and car traffic lights.
 - 2026-12-25: Choice of day (Monday to Sunday, Feiertag) and departure; the default is the next tram in Munich time.
@@ -130,6 +133,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Departure displays at all platforms near the ridden line.
 - 2026-12-26: Trams drive through the turning loops and wait there for their next trip.
 - 2026-12-26: Names of shops, restaurants and public buildings on the facades, can be switched off.
+- 2026-12-26: Night lines N17, N19, N20 and N27 (34 rides in all; no new chunks were needed, 59.8 MB).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

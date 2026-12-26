@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
 import { follows, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
-import { departure, isHoliday, munichNow, nextTrip, trips, withTrip } from '../src/timetable.ts'
+import { departure, isHoliday, munichNow, nextTrip, nightOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
 import { streetViewUrl, toLatLon } from '../src/geo.ts'
@@ -71,9 +71,22 @@ test('the start page knows the day and time in Munich', () => {
   assert.deepEqual(clock(new Date('2027-02-02T07:30:00Z')), [1, 8.5 * 3600])
   assert.deepEqual(clock(new Date('2027-07-06T07:30:00Z')), [1, 9.5 * 3600])       // summer time
   assert.deepEqual(clock(new Date('2027-02-07T00:15:00Z')), [5, 25.25 * 3600])     // Sunday 1:15 is still Saturday night
+  assert.deepEqual(clock(new Date('2027-02-06T03:20:00Z')), [4, 28 * 3600 + 1200])   // the last night trams
+  assert.deepEqual(clock(new Date('2027-02-06T03:40:00Z')), [5, 4 * 3600 + 2400])
+  assert.equal(nightOf(25 * 3600, 4), 'Nacht auf Samstag')
+  assert.equal(nightOf(25 * 3600, 6), 'Nacht auf Montag')
+  assert.equal(nightOf(23 * 3600, 6), '')
   assert.equal(munichNow(new Date('2026-12-25T12:00:00Z')).day, 7)
   const holidays = (y: number) => Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(y, 0, i + 1))).filter(isHoliday).map(d => d.toISOString().slice(5, 10))
   assert.deepEqual(holidays(2027), ['01-01', '01-06', '03-26', '03-29', '05-01', '05-06', '05-17', '05-27', '08-15', '10-03', '11-01', '12-25', '12-26'])
+})
+
+test('trams of the night before and the next morning are known', () => {
+  const h = 3600, table = { profiles: [[0, 0, 60, 60]], lists: [[[5 * h, 0], [25 * h, 0]], [[6 * h, 0], [26 * h, 0]]] as [number, number][][], days: [0, 0, 0, 0, 1, 0, 0, 1] }
+  const hours = (day: number) => tripsAround(table, day).map(t => t.start / h)
+  assert.deepEqual(hours(4), [1, 6, 26, 29, 49])      // Friday
+  assert.deepEqual(hours(5), [2, 5, 25, 29, 49])      // Saturday, after the later night
+  assert.deepEqual(hours(7), [1, 6, 26, 29, 49])
 })
 
 test('the sun rises and sets when it should', () => {
@@ -143,9 +156,12 @@ test('every departure of the week can be driven', { skip: real }, () => {
     const seen = new Set<number[]>()
     for (let day = 0; day < 8; day++) {
       const list = trips(table, day)
-      assert.ok(list.length > 20, `${l.file}: only ${list.length} trips on day ${day}`)
-      assert.equal(nextTrip(list, 3, departure(list[5], 3) - 1), 5)
+      const night = l.line.startsWith('N'), some = night ? 2 : 5
+      assert.ok(list.length > (night ? 2 : 20), `${l.file}: only ${list.length} trips on day ${day}`)
+      assert.equal(nextTrip(list, 3, departure(list[some], 3) - 1), some)
+      if (night && (day === 4 || day === 5)) assert.ok(list.length > trips(table, 0).length, `${l.file}: more trams at the weekend`)
       for (const t of list) {
+        assert.ok(night ? t.start > 25 * 3600 && t.start < 29 * 3600 : t.start > 4 * 3600 && t.start < 28 * 3600, `${l.file}: leaves at ${t.start / 3600} h`)
         assert.equal(t.times.length, 2 * data.stops.length)
         if (seen.has(t.times)) continue               // same running times, other hour
         seen.add(t.times)
@@ -239,7 +255,7 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
   const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
   const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path)))
   let trams = 0, dropped = 0
-  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6]]) {
+  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7]]) {
     const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
     const r = new Ride(withTrip(files[mine].data, trip)), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
     trams += plan.trams.length; dropped += plan.dropped
