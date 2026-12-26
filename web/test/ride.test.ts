@@ -278,7 +278,7 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
   }
   assert.ok(trams > 80 && dropped <= trams * .03, `${dropped} of ${trams} left out`)
 })
-test('street name signs stand clear of the tram', { skip: real }, () => {
+test('street name signs and shop names stand clear of the tram', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/signfont.json', import.meta.url), 'utf8')).glyphs
   const cells = new Map<string, number[]>()           // path points in 10 m cells
   for (const l of index.lines) {
@@ -288,10 +288,17 @@ test('street name signs stand clear of the tram', { skip: real }, () => {
       cells.set(key, [...cells.get(key) ?? [], p[i], p[i + 1]])
     }
   }
-  let n = 0
+  let n = 0, boards = 0
   for (const [cx, cy] of index.chunks) {
     const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
     const { head } = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
+    for (const [sx, sy, , , width, name] of head.shops ?? []) {
+      const x = cx * index.chunk + sx, y = cy * index.chunk + sy
+      boards++
+      assert.ok(width > .5 && width <= 10 && [...name].every(ch => ch in glyphs), name)
+      const p = cells.get(`${Math.floor(x / 10)}_${Math.floor(y / 10)}`) ?? []
+      for (let k = 0; k < p.length; k += 2) assert.ok(Math.hypot(p[k] - x, p[k + 1] - y) > 1.7, `${name} is on the track`)
+    }
     for (const [sx, sy, , plates] of head.signs ?? []) {
       const x = cx * index.chunk + sx, y = cy * index.chunk + sy
       n++
@@ -303,6 +310,7 @@ test('street name signs stand clear of the tram', { skip: real }, () => {
     }
   }
   assert.ok(n > 100, `only ${n} signs`)
+  assert.ok(boards > 1000, `only ${boards} shop names`)
 })
 /** Does the segment pass through the triangle? (Möller-Trumbore) */
 function crosses(s: ArrayLike<any>, A: number[], B: number[], C: number[]): boolean {

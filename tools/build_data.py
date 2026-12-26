@@ -19,7 +19,7 @@ Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
 z = height. The client maps them to three.js as (x, z, -y).
 """
 import argparse, collections, concurrent.futures as cf, csv, datetime, functools, heapq, gzip, hashlib, io, json, math
-import pickle, random, shutil, struct, sys, time, urllib.parse, urllib.request, zipfile
+import pickle, random, shutil, struct, sys, time, unicodedata, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from xml.etree.ElementTree import iterparse
 
@@ -1093,6 +1093,140 @@ def street_signs(osm, found, walls, trees, decks):
     return out
 
 
+# ---------------------------------------------------------------- shop names
+
+SHOP_REACH = 70      # facades this close to a tram line get names, m
+SHOP_HIGH = .95      # height of a name board, m; larger than real ones, to be read across the street
+# what is shown, and as which kind (colour in web/src/shopsigns.ts). Offices and surgeries are left out: too many, of
+# little use for orientation, and often the names of private persons.
+SHOP_KINDS = {"shop": 0, "craft": 0,
+              **dict.fromkeys("restaurant fast_food cafe bar pub biergarten ice_cream food_court nightclub".split(), 1),
+              **dict.fromkeys("pharmacy hospital clinic".split(), 2),
+              **dict.fromkeys("hotel hostel guest_house museum gallery cinema theatre arts_centre concert_hall".split(), 3),
+              **dict.fromkeys("bank post_office library school university college kindergarten townhall courthouse police fire_station "
+                              "place_of_worship community_centre marketplace fitness_centre sports_centre".split(), 4)}
+LANDMARKS = set("hospital museum theatre cinema concert_hall library school university college townhall courthouse police fire_station "
+                "place_of_worship hotel department_store mall".split())
+GLYPHS = Path(__file__).resolve().parent.parent / "web/src/signfont.json"
+
+
+def shops():
+    """Named shops, restaurants and the like at street level: [(point, name, kind, landmark)]."""
+    q = f"""[out:json][timeout:100][bbox:{CITY}];(nwr["name"]["shop"];nwr["name"]["craft"];
+nwr["name"]["amenity"~"^({'|'.join(k for k in SHOP_KINDS if k not in ('shop', 'craft'))})$"];
+nwr["name"]["tourism"~"^(hotel|hostel|guest_house|museum|gallery)$"];
+nwr["name"]["leisure"~"^(fitness_centre|sports_centre)$"];);out center tags;"""
+    known, out = set(json.loads(GLYPHS.read_text())["glyphs"]), []
+    for e in overpass(q, "shops"):
+        t, c = e["tags"], e.get("center", e)
+        if t.get("shop") in ("vacant", "no") or t.get("location") == "underground":
+            continue
+        floors = [f for f in t.get("level", "0").replace(",", ";").split(";") if f.strip()]
+        if floors and not {"0", "0.5", "1", "EG"} & {f.strip() for f in floors} and not any("-" in f[1:] and f[0] == "0" for f in floors):
+            continue                                     # shopping passages below ground, upper floors
+        what = next((v for k in ("amenity", "tourism", "leisure") if (v := t.get(k)) in SHOP_KINDS), "shop")
+        name = next((n for k in ("name", "name:de", "int_name", "name:en") if (n := short_name(t.get(k, ""), known))), None)
+        if name:
+            out.append((TO_UTM.transform(c["lon"], c["lat"]), name, SHOP_KINDS[what], bool(LANDMARKS & {what, t.get("shop")})))
+    return out
+
+
+def short_name(name, known):
+    """The name as it fits on a board, or "" if it has letters the font lacks."""
+    name = " ".join(unicodedata.normalize("NFC", name).replace("\u00b4", "’").replace("`", "’").split())
+    if len(name) > 26:
+        for cut in (" | ", " - ", " – ", " (", ", ", "; ", ": "):
+            if name.find(cut) > 3:
+                name = name[:name.find(cut)]
+    if len(name) > 32:
+        name = name[:32].rsplit(" ", 1)[0].rstrip(" &-–,+/")
+    return name if all(c in known for c in name) else ""
+
+
+def facades(args):
+    """(footprint, corners of its walls) of the buildings in a tile that come near one of the points."""
+    path, points, reach = args
+    tree = STRtree(shapely.points(points))
+    all_ = [(base, v[kind == 0]) for _, code, base, v, _, kind in parse_tile(path) if not code.startswith("53001") and not base.is_empty]
+    return [all_[i] for i in np.unique(tree.query([b for b, _ in all_], predicate="dwithin", distance=reach)[0])] if all_ else []
+
+
+def shop_signs(places, houses, named, ways, surface):
+    """Boards on the facades: [(x, y, z of the lower edge, direction it faces in degrees, width, name, kind)].
+
+    OSM has a point somewhere in the shop. The board goes on the nearest facade that is not hidden by a neighbour,
+    with a preference for the side of the street."""
+    bases = [b for b, _ in houses]
+    tree, streets, lines = STRtree(bases), STRtree([l for l, _, _ in named]), [l for l, _, _ in named]
+    solid = unary_union([b.buffer(.05) for b in bases])
+    shapely.prepare(solid)
+
+    @functools.lru_cache(maxsize=None)
+    def edges(i):
+        """Free walls of a house: (start, direction, length, outward normal, distance to the street, height of the top)."""
+        out = []
+        for poly in polygons(bases[i]):
+            ring = list(shapely.geometry.polygon.orient(poly.simplify(.25)).exterior.coords)
+            for a, b in zip(ring, ring[1:]):
+                ln = math.dist(a, b)
+                if ln < 1.6:
+                    continue
+                u = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+                n = u[1], -u[0]
+                front = [(a[0] + u[0] * ln * f + n[0] * 1.5, a[1] + u[1] * ln * f + n[1] * 1.5) for f in (.25, .5, .75)]
+                if sum(shapely.contains_xy(solid, *p) for p in front) > 1:
+                    continue
+                m = Point(front[1])
+                street = lines[streets.nearest(m)]
+                q = street.interpolate(street.project(m))
+                far = m.distance(q)
+                facing = ((q.x - m.x) * n[0] + (q.y - m.y) * n[1]) / (far or 1)
+                w = houses[i][1]
+                tops = [w[np.hypot(w[:, 0] - p[0], w[:, 1] - p[1]) < .4, 2] for p in (a, b)]
+                tops = [t.max() for t in tops if len(t)]
+                if tops:
+                    out.append((a, u, ln, n, min(far, 40) * .25 + (0 if facing > .3 else 12), min(tops)))
+        return out
+
+    options, seen = [], []
+    for (x, y), name, kind, landmark in places:
+        p, best = np.array((x, y)), None
+        for i in tree.query(Point(x, y), predicate="dwithin", distance=12):
+            for k, (a, u, ln, n, extra, top) in enumerate(edges(int(i))):
+                t = min(ln, max(0, float((p - a) @ u)))
+                d = math.dist(p, (a[0] + u[0] * t, a[1] + u[1] * t))
+                if d < (45 if landmark else 16) and (best is None or d + extra < best[0]):
+                    best = d + extra, int(i), k, t
+        if best:
+            options.append((*best, name, kind))
+    used, out = collections.defaultdict(list), []
+    for cost, i, k, t, name, kind in sorted(options):
+        a, u, ln, n, _, top = edges(i)[k]
+        at = lambda t, off: (a[0] + u[0] * t + n[0] * off, a[1] + u[1] * t + n[1] * off)
+        if ways.distance(Point(at(t, 0))) > SHOP_REACH or any(m == name and math.dist(q, at(t, 0)) < 40 for m, q in seen):
+            continue
+        width = min(10, ln - .2, .6 + .52 * len(name))
+        if width < max(1.2, .2 * len(name)):
+            continue
+        ground = min(surface(*at(s, .6)) for s in (max(0, t - width / 2), t, min(ln, t + width / 2)))
+        half, done = width / 2, False
+        for row in range(3):
+            z = min(ground + 3, top - SHOP_HIGH - .1) + row * (SHOP_HIGH + .1)
+            if z < ground + 1.9 or z + SHOP_HIGH > top:
+                break
+            for shift in sorted(np.arange(-10, 10.1, .5), key=abs):
+                s = min(ln - half - .1, max(half + .1, t + shift))
+                if all(r != row or abs(s - o) > half + h + .15 for r, o, h in used[i, k]):
+                    used[i, k].append((row, s, half))
+                    seen.append((name, at(s, 0)))
+                    out.append((*at(s, .1), z, round(math.degrees(math.atan2(n[1], n[0]))), width, name, kind))
+                    done = True
+                    break
+            if done:
+                break
+    return out
+
+
 # ---------------------------------------------------------------- traffic lights
 
 TRAM_FRONT = 16.7    # from the middle to the front of the tram (TRAM_LENGTH / 2 in web/src/tram.ts), m
@@ -1401,6 +1535,16 @@ def main():
         cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
         signs[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, surface(x, y), plates))
     log(f"{sum(map(len, signs.values()))} street name signs at {len(found)} crossings")
+    places = [p for p in shops() if ways.distance(Point(p[0])) < SHOP_REACH + 45]
+    with cf.ProcessPoolExecutor(4) as ex:
+        houses = [h for part in ex.map(facades, [(f, [p[0] for p in places], 25) for f in files]) for h in part]
+    boards, n = collections.defaultdict(list), 0
+    for x, y, z, *rest in shop_signs(places, houses, osm["named"], ways, surface):
+        cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
+        if (cx, cy) in wanted and math.isfinite(z):
+            boards[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, z, *rest))
+            n += 1
+    log(f"{n} shop names of {len(places)} places near the lines, at most {max(map(len, boards.values()), default=0)} in a chunk")
 
     # write
     new = OUT.with_name("data.new")        # swapped in at the end, so a failed run changes nothing
@@ -1464,6 +1608,8 @@ def main():
         head = {"base": base, "runs": [len(r) for r in runs], "ground": ground_layers(shapes, tree, cx, cy, ox, oy)}
         if s := signs.get((cx, cy)):
             head["signs"] = [[round(x, 2), round(y, 2), round(z - base, 2), plates] for x, y, z, plates in s]
+        if s := boards.get((cx, cy)):
+            head["shops"] = [[round(x, 2), round(y, 2), round(z - base, 2), a, round(w, 2), name, kind] for x, y, z, a, w, name, kind in s]
         size = write_chunk(new / f"c_{cx}_{cy}.bin", head, sec)
         listing.append([cx, cy, size])
         total += size

@@ -51,6 +51,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/daylight.ts`, `atmosphere.ts` | Position of the sun; sky, shadows, windows and lamps by time of day |
 | `web/src/traffic.ts`, `traffic-worker.ts`, `others.ts` | The other trams: planning, and drawing them |
 | `web/src/driver.ts` | The driver |
+| `web/src/shopsigns.ts` | Names of shops and public buildings on the facades |
 | `web/src/departures.ts`, `displays.ts` | Departure displays at the stops |
 | `web/src/sharpness.ts` | Fewer pixels on slow computers |
 | `web/src/lights.ts`, `lightposts.ts` | Traffic lights: when they change, and how they look |

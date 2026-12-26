@@ -8,12 +8,15 @@ export interface Index {
   chunks: [number, number, number][]
 }
 /** Post with name plates; metres from the corner and the base of the chunk, street direction in degrees from east. */
+/** Name board on a facade; z is its lower edge, facing the direction it looks to, in degrees from east. */
+export type ShopSign = [x: number, y: number, z: number, facing: number, width: number, name: string, kind: number]
 export type StreetSign = [x: number, y: number, z: number, plates: [name: string, angle: number][]]
 export interface ChunkHead {
   base: number
   runs: number[]
   ground: [kind: number, width: number, ...rings: number[][]][]
   signs?: StreetSign[]
+  shops?: ShopSign[]
   sections: Record<string, [offset: number, bytes: number]>
 }
 

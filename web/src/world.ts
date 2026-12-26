@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
-import type { Index, StreetSign } from './format.ts'
+import type { Index, ShopSign, StreetSign } from './format.ts'
+import { ShopSigns } from './shopsigns.ts'
 import { StreetSigns } from './streetsigns.ts'
 import type { ChunkData, Mesh, Reply, Request } from './worker.ts'
 
@@ -17,10 +18,12 @@ interface Chunk {
   key: string; cx: number; cy: number; state: 'loading' | 'ready' | 'failed'; retryAt: number
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
+  shops?: ShopSign[]; boards?: ShopSigns
 }
 
 export class World {
   readonly root = new THREE.Group()
+  showShops = true
   bytes = 0
   private chunks = new Map<string, Chunk>()
   private known = new Map<string, [number, number, number]>()
@@ -66,6 +69,8 @@ export class World {
       if (c.state === 'failed' && now > c.retryAt) this.request(c)
       if (c.names && !c.signs && d < SIGNS_ON) c.group!.add((c.signs = new StreetSigns(c.names, this.maxAnisotropy)).root)
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
+      if (c.shops && !c.boards && d < SIGNS_ON && this.showShops) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
+      else if (c.boards && (d > SIGNS_OFF || !this.showShops)) { c.boards.dispose(); c.boards = undefined }
       const px = d < 130 ? 2048 : d < 350 ? 1024 : 512
       // sharpen when close; only go back down once clearly further away
       if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
@@ -178,6 +183,7 @@ export class World {
       g.add(o)
     }
     c.names = d.signs
+    c.shops = d.shops
     this.root.add(g)
   }
 
@@ -192,6 +198,7 @@ export class World {
     this.post(c, { op: 'drop', key: c.key })
     if (!c.group) return
     this.removeSigns(c)
+    c.boards?.dispose()
     this.root.remove(c.group)
     c.group.traverse(o => {
       if (o instanceof THREE.InstancedMesh) o.dispose()

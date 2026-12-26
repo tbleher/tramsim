@@ -53,6 +53,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Street name signs (`street_signs()`, `web/src/streetsigns.ts`): names and crossings are from OSM, the positions are
   guessed: a free corner next to the kerbs, for crossings within 60 m of a line. They sit in the chunk header (`signs`);
   the client draws each chunk's names on one texture and keeps it only within about 200 m.
+- Shop names (`shops()`, `facades()`, `shop_signs()`; drawn by `web/src/shopsigns.ts`): from OSM, as boards on the
+  nearest free facade of the LoD2 buildings within 70 m of a line, in the chunk header (`shops`). Offices, surgeries and
+  shops below ground are left out. Button "Läden" and key L switch them; the choice is kept in `localStorage`.
+  Letters come from `signfont.json`; names with others are left out (add them in `tools/make_font.py`).
 - Traffic lights: `tram_signals()` and `car_lights()` place them, stored per ride in `line_*.json` (`lights`), so only
   crossings of the current line have them. OSM knows where lights exist; posts and sides are derived from the roads.
   `web/src/lights.ts` computes their state purely from the ride time: they follow the tram, which never waits at one.
@@ -125,5 +129,6 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: The resolution recovers after slow moments.
 - 2026-12-26: Departure displays at all platforms near the ridden line.
 - 2026-12-26: Trams drive through the turning loops and wait there for their next trip.
+- 2026-12-26: Names of shops, restaurants and public buildings on the facades, can be switched off.
 
 Known limitations are listed in `LIMITATIONS.md`: add new ones there, and remove those that are solved.

@@ -35,6 +35,9 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 ## City and light
 
 - **Buildings have no textures**, and the lit windows at night are a regular grid; the data has none.
+- **Shop names hang where a shop is mapped, not where its real sign is**: on the nearest free facade, all in the same
+  style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is
+  left, have none. Offices, surgeries, and names in other scripts are left out.
 - **Street lamps are invented**: one every 32 m above the track, none in the side streets.
 - **The season is always that of today** (only `#date=` in the address changes it), and trees stay green in winter.
 - No weather, no cars, no pedestrians, no sound.

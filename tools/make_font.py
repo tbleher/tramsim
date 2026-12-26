@@ -11,7 +11,7 @@ from pathlib import Path
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 
-CHARS = "".join(map(chr, range(32, 127))) + "ÄÖÜäöüßéèáàóšžčñç’–"
+CHARS = "".join(map(chr, range(32, 127))) + "ÄÖÜäöüßéèáàóšžčñç’–" + "ÀÁÂÅÆÇÈÉÊËÍÎÏÑÓÔØÚÛŒŠŽŞĞİĆČâåæêëìíîïòôõøùúûýœşğıćđłńřēīōū°·«»„“”‘…—"
 
 
 class Pen(BasePen):

@@ -60,7 +60,8 @@ async function getJson<T>(file: string, query = ''): Promise<T> {
   return res.json()
 }
 
-let boarding = false
+let boarding = false, showShops = true
+try { showShops = localStorage.getItem('shops') !== '0' } catch { /* storage switched off */ }
 async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0) {
   if (boarding) return
   boarding = true
@@ -220,6 +221,14 @@ $('pause').onclick = () => setPaused(!paused)
 $('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
 $('skip').onclick = skip
 $('leave').onclick = leave
+/** Names on the buildings; the choice is remembered. */
+function setShops(on: boolean) {
+  showShops = on
+  if (world) world.showShops = on
+  $('shops').setAttribute('aria-pressed', String(on))
+  try { localStorage.setItem('shops', on ? '1' : '0') } catch { /* storage switched off */ }
+}
+$('shops').onclick = () => setShops(!showShops)
 
 // Street View at the front of the tram, looking the same way as the passenger. Google is only contacted on a click.
 const streetView = $<HTMLAnchorElement>('streetview'), gaze = new THREE.Vector3()
@@ -237,6 +246,7 @@ addEventListener('keydown', e => {
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
   else if (e.key === 'n') skip()
+  else if (e.key === 'l') setShops(!showShops)
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
 
@@ -325,6 +335,7 @@ async function init() {
   }
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
+  setShops(showShops)
   others = new OtherTrams(index, DATA)
   displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())
   others.onPlan = (traffic, platforms) => { lights?.setTraffic(traffic.passes); displays.set(platforms) }
