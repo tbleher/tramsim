@@ -18,7 +18,7 @@ Downloads are cached in raw/. Output goes to web/public/data/:
 Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
 z = height. The client maps them to three.js as (x, z, -y).
 """
-import argparse, collections, concurrent.futures as cf, contextlib, csv, datetime, functools, heapq, gzip, hashlib, io, json, math
+import argparse, collections, concurrent.futures as cf, contextlib, csv, datetime, functools, heapq, gzip, hashlib, http.client, io, json, math
 import pickle, random, shutil, struct, sys, time, unicodedata, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from xml.etree.ElementTree import iterparse
@@ -49,11 +49,11 @@ DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
 # see "bus lanes" below
 BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 139 140 141 142 143 144 145 "
-             "149 150 151 153 154 155 158 160 161 162 163 164 165 166 167 168 169 170 171 173 175 177 178 180 181 "
+             "149 150 151 153 154 155 158 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 180 181 "
              "182 187 188 189 191 197 198 199 X36 N40 N41 N43 N44 N45 N71 N72 N75 N76 N77 N78").split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
 # Lines 135 and 158 have very small buses with 12 seats, 8 m long.
-SOLO = {*"134 136 140 144 149 165 167 170 171 178 182 187 188 189 191 198 199".split(), *(l for l in BUS_LINES if l.startswith("N"))}
+SOLO = {*"134 136 140 144 149 165 167 170 171 174 176 178 182 187 188 189 191 198 199".split(), *(l for l in BUS_LINES if l.startswith("N"))}
 MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
 ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}, "199": {"Berg am Laim", "Neubiberg, Campeon West"}}
@@ -86,7 +86,7 @@ def fetch_part(url, start, end, out):
                 if f.tell() != end + 1:
                     raise OSError(f"incomplete download of {url}")
             return
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
                 raise
             log("retry", url, e)
@@ -129,7 +129,7 @@ def overpass(query, name):
                     raise OSError("Overpass: " + json.loads(data)["remark"])
                 path.write_bytes(data)
                 break
-            except OSError as e:
+            except (OSError, ValueError, http.client.HTTPException) as e:      # the last for replies that break off
                 if attempt == 3:
                     raise
                 log("retry Overpass:", e)
