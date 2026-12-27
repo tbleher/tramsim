@@ -43,7 +43,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  76 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+  93 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes about 15 minutes without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
@@ -94,7 +94,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
     Frame times in the woods of line 25: summer as before (27 ms), winter faster (about 23 ms).
   - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
 - Other trams: `planTraffic()` in `web/src/traffic.ts` plans them before the ride in a worker (`traffic-worker.ts`, loads
-  all lines once, about 2.6 MB compressed with the buses, plans in 1 to 2 s). They follow the timetable; a tram that would touch ours
+  all lines once, about 7.5 MB compressed with the buses, plans in 1 to 2 s). They follow the timetable; a tram that would touch ours
   or another one runs up to 150 s earlier or later for the whole ride, or is left out if nothing fits. Nobody reacts
   during the ride, so positions stay a pure function of time and skipping works. Our own tram is never changed.
   - `web/src/others.ts` draws them: full model within 110 m, instanced boxes up to 650 m. All `Tram`s share geometry.
@@ -111,7 +111,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses: lines 50 to 64 and 100, 50 city lines, X36 and 11 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
+- Buses: lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
@@ -127,6 +127,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Never buffer the union of all bus lanes at once, it takes many minutes: `widened()`.
   - `ease()` runs last and spreads steps where the lanes meet bridges, lids and dug-out roads over the ground before them. Tunnels
     are dug out along the bus lane where the road bends just outside (`lanes` in `_axis()`, `_dig_mouths()`). `drive()` is the height of a bus.
+  - Where MVG does not know the road, its shape is a straight line across country (132, 159): `on_roads()` takes the way of the OSM route there.
+    `with_ends()` also asks for routes of other companies (X80 has no operator in OSM).
   - `road_marks()` adds kerbs, lane lines, stop lines and the asphalt the bus needs, only within 120 m of a bus line (ground
     kinds `kerb`, `dashes`, `marking`).
   - `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
@@ -211,6 +213,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: 16 more: 139, 141, 145, 149, 164, 170, 171, 173, 175, 181, 188, 189, 191, 199, N71 and N75 (180 rides in all, 4554 chunks,
   146 MB; not published yet). Planning the traffic and the build of lights and names are much faster.
 - 2026-12-27: Lines 172 (Dachau), 174 and 176 (186 rides in all, 4839 chunks, 152 MB; not published yet).
+- 2026-12-27: The last 17: 157, 159, 183, 185, 186, 190, 192 to 196, X80, O7, N74 and N79 to N81 (218 rides in all, 5671 chunks, 175 MB).
+  All bus lines but the four E lines are built.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

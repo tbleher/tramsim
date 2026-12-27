@@ -41,7 +41,7 @@ GTFS_URL = "https://www.mvg.de/static/gtfs/google_transit.zip"
 OVERPASS = "https://overpass-api.de/api/interpreter"
 UA = {"User-Agent": "tram-data-builder/1.0"}
 
-CITY = "47.95,11.35,48.30,11.80"       # south, west, north, east
+CITY = "47.95,11.31,48.30,11.80"       # south, west, north, east
 CHUNK = 250          # chunk edge length in m
 GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
@@ -49,11 +49,12 @@ DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
 # see "bus lanes" below
 BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 139 140 141 142 143 144 145 "
-             "149 150 151 153 154 155 158 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 180 181 "
-             "182 187 188 189 191 197 198 199 X36 N40 N41 N43 N44 N45 N71 N72 N75 N76 N77 N78").split()
+             "149 150 151 153 154 155 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 "
+             "178 180 181 182 183 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 X36 X80 O7 "
+             "N40 N41 N43 N44 N45 N71 N72 N74 N75 N76 N77 N78 N79 N80 N81").split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
 # Lines 135 and 158 have very small buses with 12 seats, 8 m long.
-SOLO = {*"134 136 140 144 149 165 167 170 171 174 176 178 182 187 188 189 191 198 199".split(), *(l for l in BUS_LINES if l.startswith("N"))}
+SOLO = {*"134 136 140 144 149 157 159 165 167 170 171 174 176 178 182 186 187 188 189 190 191 194 196 198 199 X80 O7".split(), *(l for l in BUS_LINES if l.startswith("N"))}
 MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
 ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}, "199": {"Berg am Laim", "Neubiberg, Campeon West"}}
@@ -852,8 +853,8 @@ def bus_path(trip, line, variant=False):
     elements = overpass(f'[out:json][timeout:90];relation({CITY})["route"="bus"]["ref"~"^({refs})$"]["operator"~"Münchner Verkehrsgesellschaft"];'
                         'out geom;way(r);out tags;', "buses")
     tags = {e["id"]: e.get("tags", {}) for e in elements if e["type"] == "way"}
-    shape, best = with_ends(LineString(trip["shape"]), trip["stops"], [l for r in elements if r["type"] == "relation" and r["tags"]["ref"] == line
-                                                                       and (l := stitch(r)) is not None]), (1e9, None)
+    routes = [l for r in elements if r["type"] == "relation" and r["tags"]["ref"] == line and (l := stitch(r)) is not None]
+    shape, best = on_roads(with_ends(LineString(trip["shape"]), trip["stops"], routes, line), routes), (1e9, None)
     probe = [shape.interpolate(s) for s in np.arange(0, shape.length, 10)]
     for r in elements:
         if r["type"] == "relation" and r["tags"]["ref"] == line and (l := stitch(r)) is not None and l.project(probe[0]) < l.project(probe[-1]):
@@ -968,14 +969,19 @@ def bus_lane(args):
     return path
 
 
-def with_ends(shape, stops, routes):
+def with_ends(shape, stops, routes, line):
     """MVG's shape sometimes stops short of the first or last stop: add what is missing from an OSM route of the line."""
     for i in (0, -1):
         end, stop = Point(shape.coords[i]), Point(stops[i]["xy"])
         if shape.distance(stop) < 100:
             continue
-        more = [(b - a, l, a, b) for l in routes if l.distance(end) < 15 and l.distance(stop) < 30
+        find = lambda routes: [(b - a, l, a, b) for l in routes if l.distance(end) < 15 and l.distance(stop) < 30
                 for a, b in [sorted((l.project(end), l.project(stop)))] if (l.project(stop) > l.project(end)) == (i == -1) and b - a < 1500]
+        more = find(routes)
+        if not more:                                         # routes of other companies (X80)
+            y, x = TO_GEO.transform(*stops[i]["xy"])[::-1]
+            more = find([l for r in overpass(f'[out:json][timeout:60];relation(around:60,{y:.5f},{x:.5f})["route"="bus"]["ref"="{line}"];out geom;', f"end{line}")
+                         if (l := stitch(r)) is not None])
         if not more:
             log(f"  the MVG shape ends {end.distance(stop):.0f} m from {stops[i]['name']}, and OSM does not know the way")
             continue
@@ -984,6 +990,27 @@ def with_ends(shape, stops, routes):
         shape = LineString([*shape.coords, *extra[1:]] if i else [*extra[:-1], *shape.coords])
         log(f"  the MVG shape lacks {b - a:.0f} m at {stops[i]['name']}, taken from OSM")
     return shape
+
+
+def on_roads(shape, routes):
+    """Where MVG does not know the road, its shape is a straight line across country (132, 159): there take the way of the line in OSM."""
+    p = np.array(shape.coords)
+    for i in np.flatnonzero(np.hypot(*np.diff(p, axis=0).T) > 400)[::-1]:       # from the end, so that the numbers before stay right
+        ways = []
+        for l in routes:
+            near = shapely.dwithin(l, shapely.points(p), 5)
+            a, b = np.flatnonzero(near[:i + 1]), np.flatnonzero(near[i + 1:])
+            if len(a) and len(b):
+                a, b = a[-1], i + 1 + b[0]
+                u, v = l.project(Point(p[a])), l.project(Point(p[b]))
+                direct = LineString(p[a:b + 1]).length
+                if direct < 1.02 * (v - u) and v - u < 2.5 * direct and max(l.distance(Point(q)) for q in p[a:b + 1]) < 60:
+                    ways.append((v - u, a, b, l, u))
+        if ways:
+            length, a, b, l, u = min(ways, key=lambda w: w[0])
+            log(f"  the MVG shape goes {math.dist(p[i], p[i + 1]):.0f} m across country, {length:.0f} m by the way of the line in OSM")
+            p = np.concatenate([p[:a], np.array(substring(l, u, u + length).coords), p[b + 1:]])
+    return LineString(p)
 
 
 def match_roads(shape, line):

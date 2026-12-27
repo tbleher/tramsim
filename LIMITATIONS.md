@@ -31,17 +31,19 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
-- **Only 76 of the 97 bus lines** are on the road: lines 50 to 64, 100, 50 city lines, X36 and 11 night lines, mostly inside the area
-  the trams already cover. E162, E183, E185 and E220 are left out for now, on the user's wish: they have only a few trips each.
+- **Four of the 97 bus lines are missing**: E162, E183, E185 and E220 are left out for now, on the user's wish: they have only a few trips each.
+- **Line O7 (Giesing to the MVG Museum) runs every Sunday here**, really only on the second and fourth Sunday
+  of a month. OSM names a club for old buses as one of its operators, so other buses may run there.
 - **Each line has one length of bus**: 18 m where buses come every 10 minutes at busy times, 12 m where they come every 20 minutes
-  at best (134, 136, 140, 144, 149, 165, 167, 170, 171, 174, 176, 178, 182, 187 to 189, 191, 198, 199 and the night buses), 8 m on lines 135 and 158.
+  at best (134, 136, 140, 144, 149, 157, 159, 165, 167, 170, 171, 174, 176, 178,
+  182, 186 to 191, 194, 196, 198, 199, X80, O7 and the night buses), 8 m on lines 135 and 158.
 - **Line 163 is only built between Allach and Dessauerstraße**; its trips to Krautheimstraße are cut short or missing,
   so that from Dessauerstraße only one or two are left on a Saturday or Sunday.
 - **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
-- **Some buses run up to two and a half minutes late**, because their timetable is too tight: night buses and lines 135, 164, 181, 188 and 189,
-  and a little on others.
+- **Some buses run up to two and a half minutes late, night buses up to three**, because their timetable is too tight: night buses and lines 135, 164, 181, 188 and 189,
+  and a little on others. N81 gets nearly ten minutes late: here it stops at all 53 stops, really only on request.
 - **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 163, 167 and N41.
-- **Each ride loads the timetables of all lines** for the other vehicles, about 2.6 MB (0.9 MB without buses).
+- **Each ride loads the timetables of all lines** for the other vehicles, about 7.5 MB (0.9 MB without buses), once per visit.
 - **A bus always has green**, also where a tram crosses at the same moment.
 - **The ride ends at the last stop**, without turning round.
 - **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.
