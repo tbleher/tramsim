@@ -32,7 +32,7 @@ a short piece of one line:
 
 Then open the address that is shown, usually http://localhost:5173/.
 
-`tools/build_data.py` without `--route` builds everything. That downloads about 5 GB, takes up to 11 GB of disk space in `raw/`, and about 15 minutes more for the
+`tools/build_data.py` without `--route` builds everything. That downloads about 5 GB, takes up to 11 GB of disk space in `raw/`, and about 20 minutes more for the
 calculation. The result is about 200 MB.
 
 `--route LINE` builds a whole line, and can be repeated: `--route 19 --route 100`. `--route LINE:FROM:TO` builds a piece of a tram line; names of stops are
