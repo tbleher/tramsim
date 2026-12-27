@@ -167,6 +167,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
   - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
     jump at a change.
+- `web/public/ueber.html` explains the game to its users in plain German: what is real, guessed, invented or missing. Keep it true when
+  something changes (number of lines, new guesses, what the browser stores). Its pictures in `web/public/bilder` are taken from the game.
 - Start page: `lineButtons()` in `main.ts` shows one group of lines at a time (`web/src/linegroups.ts`: Tram, Metrobus with the express buses,
   Stadtbus, Nacht) or those that fit the number typed. The line chosen last is kept in `localStorage` (`linie`).
 - Small map (`web/src/minimap.ts`), button "Karte" or key M, on at first; a choice is kept in `localStorage` (`karte`). North is up.
@@ -237,7 +239,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap; small map on at first.
 - 2026-12-27: Lines on the start page in groups, with a search by number; published together with the changes before.
 - 2026-12-27: Tile on the landing page.
-- 2026-12-27: Closed joints of bus and tram, wheel housings, no flickering floor, and indicators (not published yet).
+- 2026-12-27: Closed joints of bus and tram, wheel housings, no flickering floor, and indicators; published.
+- 2026-12-27: Page about the game (`ueber.html`), published.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

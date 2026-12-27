@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Über das Spiel – Mit Bus und Tram durch München</title>
+<meta name="description" content="Was echt ist, was geraten ist und woher die Daten kommen: so funktioniert die Fahrt durch das 3D-München.">
+<style>
+body { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; font: 17px/1.55 "Ubuntu", "Segoe UI", system-ui, sans-serif; color: #10202f; background: #fbfaf6; }
+h1 { font-size: 1.8rem; line-height: 1.2; } h2 { margin: 2.2rem 0 .5rem; font-size: 1.25rem; line-height: 1.3; }
+a { color: #1c5fa8; }
+figure { margin: 1.5rem 0; } figure img { display: block; width: 100%; height: auto; border-radius: 6px; background: #c9d0d4; }
+figcaption { margin-top: .4rem; font-size: .9rem; color: #4d5a64; }
+li { margin: .45rem 0; } ul { padding-left: 1.2rem; }
+dt { margin-top: 1rem; font-weight: 700; } dd { margin: .15rem 0 0; }
+.small { font-size: .9rem; color: #4d5a64; }
+</style>
+</head>
+<body>
+<p><a href="./">Zurück zum Spiel</a></p>
+<h1>So funktioniert das Spiel</h1>
+<p>Du steigst in eine Münchner Tram oder einen Bus und fährst durch ein 3D-Modell der Stadt mit: beim Fahrer, auf einem Sitzplatz oder von außen
+gesehen. Gewinnen kann man nichts, und lenken musst du auch nicht. Es geht ums Mitfahren und Schauen.</p>
+<p>Niemand hat dieses München von Hand gebaut. Ein Programm hat es aus öffentlich zugänglichen Daten zusammengesetzt: amtlichen Vermessungen,
+einer freien Landkarte und dem Fahrplan der MVG. Wo die Daten nichts verraten, musste geraten werden. Was echt ist und was nicht, steht hier.</p>
+
+<figure><img src="bilder/tram.jpg" width="960" height="540" alt="Eine blaue Tram fährt an Häusern und Bäumen vorbei">
+<figcaption>Linie 19 kurz vor dem Maxmonument. Häuser und Gleise stehen am richtigen Ort, die Hausfarben sind erfunden.</figcaption></figure>
+
+<h2>Was echt ist</h2>
+<ul>
+<li><b>Häuser:</b> Lage, Höhe und Dachform stammen aus der amtlichen Vermessung.</li>
+<li><b>Gelände:</b> Auch Hügel, Böschungen und das Isartal sind vermessen.</li>
+<li><b>Straßen, Gleise, Wege und Parks</b> kommen aus der freien Landkarte OpenStreetMap, ebenso Straßennamen, Läden und viele einzelne Bäume.</li>
+<li><b>Linien, Haltestellen und Abfahrtszeiten</b> kommen aus dem Fahrplan der MVG. Dabei sind alle 13 Tramlinien des Tages, die 4 Nachttrams und
+93 Buslinien. Montag bis Sonntag und Feiertage haben ihre eigenen Zeiten.</li>
+<li><b>Sonne:</b> Sie steht so am Himmel, wie es in München zu Tageszeit und Jahreszeit passt. Entsprechend fallen die Schatten, und es wird passend dunkel.</li>
+</ul>
+
+<h2>Was berechnet oder geraten ist</h2>
+<ul>
+<li><b>Fahrweise:</b> Der Fahrplan nennt nur die Zeiten an den Haltestellen. Dazwischen berechnet das Spiel Anfahren, Bremsen und langsamere Kurven so,
+dass es möglichst pünktlich passt.</li>
+<li><b>Andere Trams und Busse</b> fahren ebenfalls nach Fahrplan. Damit sie nicht ineinander fahren, werden manche um bis zu zweieinhalb Minuten verschoben.</li>
+<li><b>Fahrspur der Busse:</b> Welche Spur ein Bus nimmt, wird aus der Zahl der Spuren geschätzt.</li>
+<li><b>Ampeln:</b> Bekannt ist, wo es Ampeln gibt, aber nicht, wo die Masten stehen und wann sie umschalten. Im Spiel hast du immer Grün.</li>
+<li><b>Blinker:</b> Ob ein Fahrzeug abbiegt, erkennt das Spiel meist an der Form der Strecke. Manchmal irrt es sich.</li>
+<li><b>Schilder:</b> Straßennamen und Läden sind echt. Wo genau ihre Schilder hängen und wie sie aussehen, ist geraten. Auch die Anzeigen an den
+Haltestellen sind größer als in Wirklichkeit, damit man sie lesen kann.</li>
+<li><b>Bäume:</b> In Wäldern sind sie zufällig verteilt, und welche im Winter grün bleiben, ist geraten.</li>
+</ul>
+
+<figure><img src="bilder/bus-abend.jpg" width="960" height="540" loading="lazy" alt="Ein Gelenkbus biegt in der Abenddämmerung ab">
+<figcaption>Bus 100 am Odeonsplatz in der Dämmerung. Die hellen Fenster sind ein erfundenes Muster.</figcaption></figure>
+
+<h2>Was erfunden ist oder fehlt</h2>
+<ul>
+<li><b>Farben, Fenster und Straßenlaternen</b> stehen nicht in den Daten und sind erfunden.</li>
+<li><b>Fahrzeuge:</b> Alle Trams sind blaue Wagen der älteren Baureihe P, obwohl heute meist modernere fahren. Die Busse sind allgemeine Modelle in
+drei Längen, keine bestimmte Marke.</li>
+<li><b>Autos, Fußgänger, Fahrgäste, Wetter und Geräusche</b> gibt es nicht. Auch U-Bahn und S-Bahn fehlen.</li>
+<li><b>Verspätungen, Umleitungen und Baustellen</b> kommen nicht vor. Gezeigt wird eine gewöhnliche Woche, nicht der heutige Betrieb.</li>
+</ul>
+<p><b>Bitte plane damit keine echte Fahrt.</b> Aktuelle Abfahrten gibt es bei der <a href="https://www.mvg.de">MVG</a>.</p>
+
+<h2>Wie daraus ein Spiel wird</h2>
+<p>Zuerst wird die Stadt auf einem Computer vorbereitet: Ein Programm lädt die Daten herunter, legt Häuser, Gelände, Straßen und Gleise übereinander und
+räumt auf, was nicht zusammenpasst. In den Vermessungsdaten sind Brücken zum Beispiel massive Klötze, durch die keine Tram fahren könnte.
+Am Ende wird alles in rund 5700 Quadrate von 250 Metern Seitenlänge zerschnitten.</p>
+<p>Dein Browser lädt während der Fahrt immer nur die Quadrate, die gerade in der Nähe sind, und zeichnet daraus das Bild. Wo jedes Fahrzeug
+wann ist, rechnet er selbst aus. Deshalb kannst du auch zur nächsten Haltestelle springen oder die Zeit schneller laufen lassen.</p>
+
+<figure><img src="bilder/fahrerstand.jpg" width="960" height="540" loading="lazy" alt="Blick aus dem Fahrerstand der Tram auf die Maximilianstraße">
+<figcaption>Blick aus dem Fahrerstand kurz vor dem Nationaltheater, oben rechts die kleine Karte.</figcaption></figure>
+
+<h2>Woher die Daten kommen</h2>
+<dl>
+<dt>Bayerische Vermessungsverwaltung</dt>
+<dd>Häuser und Gelände, von <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a> (Daten verändert), Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a></dd>
+<dt>OpenStreetMap</dt>
+<dd>Straßen, Gleise, Grünflächen, Bäume, Ampeln, Läden und Namen, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>, Lizenz ODbL.
+Diese Karte wird von Freiwilligen gepflegt. Fehlt dort ein Laden oder ein Baum, kannst du ihn selbst eintragen.</dd>
+<dt>Münchner Verkehrsgesellschaft (MVG)</dt>
+<dd>Linien, Haltestellen und Fahrplan, von <a href="https://opendata.muenchen.de/dataset/mvg-fahrplandaten-solldaten">Open Data München</a> (Daten verändert), Lizenz
+<a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a></dd>
+</dl>
+<p>Die Daten wurden im Dezember 2026 heruntergeladen; manches in der Stadt kann sich seit der Vermessung verändert haben. Alle Einzelheiten stehen unter <a href="lizenzen.html">Quellen und Lizenzen</a>.</p>
+
+<h2>Was dein Browser speichert</h2>
+<p>Das Spiel merkt sich nur in deinem Browser, welche Linie du zuletzt gewählt hast und ob die kleine Karte an ist. Es gibt keine Anmeldung und keine Werbung.
+Erst wenn du auf „Street View“ tippst, öffnet sich Google Maps und erfährt die Stelle, an der du gerade bist.</p>
+
+<p class="small">Dies ist ein privates Projekt. Es steht in keiner Verbindung zur MVG oder zu den anderen genannten Anbietern und wird von ihnen nicht unterstützt.</p>
+<p><a href="./">Zurück zum Spiel</a></p>
+</body>
+</html>
