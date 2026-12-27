@@ -102,7 +102,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
     with trams crossing our way.
 - Published at `https://spiele.fam-bleher.de/tram/` by `tools/deploy_web.sh` (tests, build, rsync over ssh): **only when
   the user says so**. It touches only that folder. The game is not on the landing page yet, on the user's wish; do not
-  add it unasked. `tools/htaccess` sets caching and compresses JSON there.
+  add it unasked. During an upload the game can be broken: names of chunks count from `origin`, which moves with new lines, so old and
+  new files do not fit together. `tools/htaccess` sets caching and compresses JSON there.
 - Resolution (`web/src/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
@@ -215,6 +216,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: Lines 172 (Dachau), 174 and 176 (186 rides in all, 4839 chunks, 152 MB; not published yet).
 - 2026-12-27: The last 17: 157, 159, 183, 185, 186, 190, 192 to 196, X80, O7, N74 and N79 to N81 (218 rides in all, 5671 chunks, 175 MB).
   All bus lines but the four E lines are built.
+- 2026-12-27: Everything up to here published (93 bus lines).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 
