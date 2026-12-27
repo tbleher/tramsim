@@ -15,6 +15,10 @@
   <div id="modes" role="group" aria-label="Fahrt wählen"><button data-mode="line">Linie</button><button data-mode="route">Verbindung</button></div>
   <p class="line">Linie, Tag, Einstieg und Abfahrt wählen, dann auf die Richtung tippen. Die Stadt lädt während der Fahrt nach.</p>
   <p class="route">Start und Ziel eingeben und eine Verbindung wählen. Umgestiegen wird von selbst.</p>
+  <div id="find" class="line">
+    <div id="groups" role="group" aria-label="Art der Linie"></div>
+    <label>Nummer <input id="number" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="z. B. 185"></label>
+  </div>
   <div id="lines" class="line" role="group" aria-label="Linie"></div>
   <form id="route" class="route" autocomplete="off">
     <label><span>Von</span><input id="from" list="stops" placeholder="Haltestelle" enterkeyhint="next"></label>

@@ -12,6 +12,7 @@ import { disposeSigns, makeSigns } from './signs.ts'
 import { Bus } from './bus.ts'
 import { Tram, type Vehicle } from './tram.ts'
 import { walkTime, type Journey, type Leg } from './journeys.ts'
+import { findLines, groupOf, GROUPS, type Group } from './linegroups.ts'
 import { metres, Planner } from './planner.ts'
 import { Minimap, type Part } from './minimap.ts'
 import { lengthOf, sizeOf, type Size } from './traffic.ts'
@@ -423,6 +424,60 @@ function chooseLine(name: string) {
   })
   $('rides').replaceChildren(...[...directions.values()].map(rideCard))
 }
+/** The buttons of all lines, of which one group is on show, or those that fit the number typed. Returns what chooses the line at the beginning. */
+function lineButtons() {
+  const names = [...new Set(index.lines.map(l => l.line))], first = new Map(names.map(n => [n, index.lines.find(l => l.line === n)!]))
+  const group = (name: string) => groupOf(name, first.get(name)!.bus)
+  let chosen = ''
+  const choose = (name: string, keep = true) => {
+    chosen = name
+    chooseLine(name)
+    if (keep) try { localStorage.setItem('linie', name) } catch { /* then not */ }
+  }
+  // on a phone the rides are below the buttons, outside the screen
+  const showRides = () => $('rides').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  const buttons = new Map(names.map(name => {
+    const b = document.createElement('button')
+    b.className = 'badge'
+    paintBadge(b, first.get(name)!.color)
+    b.textContent = name
+    b.setAttribute('aria-label', `${first.get(name)!.bus ? 'Bus' : 'Linie'} ${name}`)
+    b.onclick = () => { choose(name); showRides() }
+    return [name, b]
+  }))
+  $('lines').replaceChildren(...buttons.values())
+  const gap = document.createElement('i'), nightBus = names.find(n => group(n) === 'Nacht' && first.get(n)!.bus)      // night buses start a new row
+  if (nightBus) $('lines').insertBefore(gap, buttons.get(nightBus)!)
+  const show = (list: string[], tab?: Group) => {
+    for (const [name, b] of buttons) b.hidden = !list.includes(name)
+    gap.hidden = tab !== 'Nacht'
+    for (const b of tabs) b.setAttribute('aria-pressed', String(b.textContent === tab))
+  }
+  const number = $<HTMLInputElement>('number'), open = (tab: Group) => { number.value = ''; $('message').textContent = ''; show(names.filter(n => group(n) === tab), tab) }
+  const tabs = GROUPS.map(tab => {
+    const b = document.createElement('button')
+    b.textContent = tab
+    b.onclick = () => { open(tab); if (group(chosen) !== tab) choose(names.find(n => group(n) === tab)!) }
+    return b
+  })
+  tabs[1].title = 'Metrobus und Expressbus'
+  $('groups').replaceChildren(...tabs)
+  number.oninput = () => {
+    if (!number.value.trim()) { choose(chosen); return open(group(chosen)) }
+    const found = findLines(names, number.value)
+    $('message').textContent = found.length ? '' : `Keine Linie „${number.value.trim()}“ gefunden.`
+    show(found)
+    if (found.length) choose(found[0])
+    else $('rides').replaceChildren()
+  }
+  number.onkeydown = e => { if (e.key === 'Enter') { number.blur(); showRides() } }
+  return () => {
+    let last: string | null = null
+    try { last = localStorage.getItem('linie') } catch { /* then the first line */ }
+    choose(last && buttons.has(last) ? last : names[0], false)
+    open(group(chosen))
+  }
+}
 /** One direction: where to get on, and which departure. Several rides are variants; the first has all stops, the others leave some out. */
 function rideCard(rides: number[]) {
   const l = index.lines[rides[0]], stopsOf = rides.map(i => sameStops(l.stops, index.lines[i].stops))
@@ -513,20 +568,7 @@ async function init() {
   displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())
   others.onPlan = (traffic, platforms) => { lights?.setTraffic(traffic.passes); displays.set(platforms) }
   scene.add(others.root, displays.root)
-  const names = [...new Set(index.lines.map(l => l.line))]
-  $('lines').replaceChildren(...names.map(name => {
-    const b = document.createElement('button')
-    b.className = 'badge'
-    paintBadge(b, index.lines.find(l => l.line === name)!.color)
-    b.textContent = name
-    b.setAttribute('aria-label', `${index.lines.find(l => l.line === name)!.bus ? 'Bus' : 'Linie'} ${name}`)
-    b.onclick = () => chooseLine(name)
-    return b
-  }))
-  const buttons = [...$('lines').children]                // night lines and buses start a new row
-  const isBus = (n: string) => index.lines.some(l => l.line === n && l.bus)
-  for (const k of [names.findIndex(n => n.startsWith('N')), names.findIndex(isBus), names.findIndex(n => n.startsWith('N') && isBus(n))])
-    if (k > 0) $('lines').insertBefore(document.createElement('i'), buttons[k])
+  const chooseFirst = lineButtons()
   const now = today, day = $<HTMLSelectElement>('day')
   wish = now.time
   day.append(...DAYS.map((name, k) => new Option(k === now.day ? `${name} (heute)` : name, String(k))))
@@ -548,7 +590,7 @@ async function init() {
     air.setDate(chosen ? dateOf(chosen, natural.getUTCFullYear()) : natural)
     air.setTime(fixed ? fixed * 3600 : today.time)      // the sky behind the start page
   }
-  chooseLine(names[0])
+  chooseFirst()
   const direct = Number(params.get('line') ?? NaN)
   if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
 }

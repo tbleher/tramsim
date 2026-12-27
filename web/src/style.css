@@ -15,15 +15,21 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #lines button { min-width: 3.2rem; min-height: 2.75rem; border: 0; font-family: inherit; cursor: pointer; }
 #lines button[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
 #lines button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
-#rides { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1rem; }
+#rides { scroll-margin: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1rem; }
 .card { background: #fff; border: 1px solid #c9d0d4; border-radius: 4px; }
 .card:hover { border-color: var(--ink); }
 .card label + label { margin-top: -.25rem; }
 .card label span { width: 4rem; }
-#modes { display: grid; grid-template-columns: 1fr 1fr; margin: .75rem 0 1rem; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
-#modes button { min-height: 2.5rem; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; }
-#modes button[aria-pressed="true"] { color: #fff; background: var(--ink); }
-#modes button:focus-visible { outline-offset: -3px; }
+#find { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-bottom: 1rem; }
+#find label { display: flex; gap: .6rem; align-items: center; }
+#number { width: 6.5rem; min-height: 2.5rem; padding: 0 .6rem; font: inherit; color: var(--ink); background: #fff; border: 1px solid #c9d0d4; border-radius: 3px; }
+#groups { display: flex; flex: 1 1 auto; }
+#groups button { flex: auto; padding: 0 .5rem; }
+#modes { display: grid; grid-template-columns: 1fr 1fr; margin: .75rem 0 1rem; }
+#modes, #groups { border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
+#modes button, #groups button { min-height: 2.5rem; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; }
+#modes button[aria-pressed="true"], #groups button[aria-pressed="true"] { color: #fff; background: var(--ink); }
+#modes button:focus-visible, #groups button:focus-visible { outline-offset: -3px; }
 #start[data-mode="line"] .route, #start[data-mode="route"] .line { display: none; }
 #route { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .6rem; margin-bottom: 1rem; }
 #route label { display: flex; gap: .6rem; align-items: center; grid-column: 1; }
@@ -88,6 +94,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 /* phones: one line with the names of the sources, which opens the full credits */
 @media (max-width: 40rem), (max-height: 30rem) {
   #start { margin-top: 1rem; max-height: calc(100% - 4rem); }
+  #groups button { padding: 0 .3rem; font-size: .95rem; }
   #map { width: 9rem; height: 9rem; }
   #hint { display: none; }
   #credits { padding: 0; background: #fbfaf6; }
