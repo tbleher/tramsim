@@ -140,6 +140,10 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
   - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
     jump at a change.
+- Small map (`web/src/minimap.ts`), button "Karte" or key M, off at first; the choice is kept in `localStorage` (`karte`). North is up.
+  - Surroundings: 900 m wide, pictures of the chunks painted by `worker.ts` (`map()`) from the ground shapes and the roof triangles
+    already loaded, only while the map is on. A click switches to the whole route: no city there, only the lines from stop to stop.
+  - On a connection it shows all legs and the walks (`showRoute()`). Drawn every 80 ms; no measurable cost in the frame rate.
 - Departure displays (`web/src/departures.ts` plans, `displays.ts` draws): next three departures of all lines at a
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
@@ -185,6 +189,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Line 50 also runs on Sundays and holidays, on its shorter route (64 rides in all).
 - 2026-12-26: Trips over a part of the route, about 900 more on a weekday.
 - 2026-12-26: Buses, connections and trips over a part of the route published.
+- 2026-12-27: Small map (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

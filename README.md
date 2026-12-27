@@ -46,6 +46,7 @@ of track, paints the ground in a worker (sharper when close), and drops what is 
 | `web/src/ride.ts` | Position and speed at any time, from the timetable |
 | `web/src/world.ts`, `worker.ts`, `format.ts` | Streaming and decoding |
 | `web/src/ptype.ts`, `tram.ts` | Model of the P 3.16 tram with trailer, and its movement along the track |
+| `web/src/minimap.ts` | The small map in the corner |
 | `web/src/bus.ts`, `trail.ts` | Model of an articulated bus, and how its rear follows the front |
 | `web/src/geo.ts` | Real-world position, for the Street View link |
 | `web/src/timetable.ts` | Departures for each kind of day, Munich time, public holidays |

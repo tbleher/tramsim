@@ -57,6 +57,11 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **Positions are guessed.** OpenStreetMap knows where lights and street names are, not where the posts stand; switching
   times are invented. At large squares a post may stand in an odd place.
 
+## Small map
+
+- **The view of the whole route shows no streets, river or parks**, only the lines, and other lines run straight from stop to stop.
+- **No names and no other vehicles** on the map.
+
 ## City and light
 
 - **Buildings have no textures**, and the lit windows at night are a regular grid; the data has none.

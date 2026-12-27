@@ -3,7 +3,7 @@ import { Atmosphere } from './atmosphere.ts'
 import { Displays } from './displays.ts'
 import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
-import { Ride, type LineData, type State } from './ride.ts'
+import { Ride, Track, type LineData, type State } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
 import { OtherTrams } from './others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './seasons.ts'
@@ -13,6 +13,7 @@ import { Bus } from './bus.ts'
 import { Tram, type Vehicle } from './tram.ts'
 import { walkTime, type Journey, type Leg } from './journeys.ts'
 import { metres, Planner } from './planner.ts'
+import { Minimap, type Part } from './minimap.ts'
 import { lengthOf } from './traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
@@ -44,7 +45,7 @@ air.setTime(today.time)
 scene.add(air.root)
 
 // ---------------------------------------------------------------- state
-let index: Index, world: World, others: OtherTrams, displays: Displays
+let index: Index, world: World, others: OtherTrams, displays: Displays, map: Minimap
 let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
@@ -101,6 +102,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     lights = new TrafficLights(ride)
     scene.add(signs, lights.root)
     air.setRide(ride)
+    showRoute(ride)
     world.setSeason(season)
     displays.set([])
     if (tour && clock !== undefined) tour.leg++          // only now, as the display goes by the ride and the leg
@@ -134,6 +136,19 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     if (tour) leave()
     $('message').textContent = `Die Linie konnte nicht geladen werden (${(e as Error).message}). Bitte noch einmal versuchen.`
   } finally { boarding = false }
+}
+/** The route on the small map: the line, or all parts of the connection. */
+async function showRoute(r: Ride) {
+  const { stops, turn, color } = r.data, plan = tour
+  map.setParts([{ track: r, from: stops[0].s, to: turn ?? stops[stops.length - 1].s, color, stops: stops.map(s => s.s) }])
+  if (!plan) return
+  try {
+    const parts = await Promise.all(plan.journey.legs.map(async ({ line, from, to }): Promise<Part> => {
+      const data = await getJson<LineData>(index.lines[line].file, `?v=${index.version}`), on = data.stops.slice(from, to + 1).map(s => s.s)
+      return { track: new Track(data.path), from: on[0], to: on[on.length - 1], color: data.color, stops: on }
+    }))
+    if (ride === r) map.setParts(parts)
+  } catch { /* the line alone will do */ }
 }
 /** Where to get off, among the stops of the ride. */
 const placeOff = (l: Leg) => l.to - l.trip.first
@@ -262,6 +277,32 @@ function resize() {
 }
 addEventListener('resize', resize)
 
+// The small map. The choice is remembered, if the browser allows it.
+const MAP_MS = 80                     // between two pictures
+let drawn = 0
+function setMap(on: boolean) {
+  $('map').hidden = !on
+  $('maps').setAttribute('aria-pressed', String(on))
+  if (world) world.mapped = on
+  drawn = 0
+  try { localStorage.setItem('karte', on ? '1' : '') } catch { /* then not */ }
+}
+function setWide(wide: boolean) {
+  map.wide = wide
+  $('map').title = wide ? 'Ganze Strecke. Tippen für die Umgebung' : 'Umgebung. Tippen für die ganze Strecke'
+  $('map').setAttribute('aria-label', `Karte: ${$('map').title}`)
+  drawn = 0
+}
+$('maps').onclick = () => setMap(!!$('map').hidden)
+$('map').onclick = () => setWide(!map.wide)
+function drawMap(r: Ride, s: number, now: number) {
+  if ($('map').hidden || now - drawn < MAP_MS) return
+  drawn = now
+  const a = r.point(s - 3), b = r.point(s + 3)
+  $('map').classList.toggle('night', !air.shadows)
+  map.draw({ vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined })
+}
+
 let last = performance.now(), odd = false
 const dist = Array.from({ length: AHEAD / 50 }, (_, i) => 50 * (i + 1))
 function frame(now: number) {
@@ -292,6 +333,7 @@ function frame(now: number) {
       renderer.shadowMap.needsUpdate = air.shadows
     }
     updateHud(ride)
+    drawMap(ride, st.s, now)
   }
   air.centre(camera)
   renderer.render(scene, camera)
@@ -343,6 +385,7 @@ addEventListener('keydown', e => {
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
   else if (e.key === 'n') skip()
+  else if (e.key === 'm') setMap(!!$('map').hidden)
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
 
@@ -448,6 +491,11 @@ async function init() {
   }
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
+  map = new Minimap($('map').querySelector('canvas')!, index.chunk, (cx, cy) => world.mapOf(cx, cy), index.lines.map(l => l.at))
+  setWide(false)
+  let on = false
+  try { on = !!localStorage.getItem('karte') } catch { /* then off */ }
+  setMap(on)
   others = new OtherTrams(index, DATA)
   displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())
   others.onPlan = (traffic, platforms) => { lights?.setTraffic(traffic.passes); displays.set(platforms) }
@@ -493,7 +541,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform }, get map() { return map },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

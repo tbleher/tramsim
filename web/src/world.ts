@@ -13,6 +13,7 @@ export const AHEAD = 900              // the way ahead is fetched earlier,
 const BESIDE = 420                    // this far to each side
 const PARALLEL = 6
 const SIGNS_ON = 160, SIGNS_OFF = 220 // street name signs exist only this near; further away nobody can read them
+const MAP_ON = 600, MAP_PX = 256     // pictures for the small map: how near, m, and their size
 const RETRY_MS = 4000
 
 interface Chunk {
@@ -20,11 +21,13 @@ interface Chunk {
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
   shops?: ShopSign[]; boards?: ShopSigns
+  map?: ImageBitmap; mapAsked?: boolean
 }
 
 export class World {
   readonly root = new THREE.Group()
   bytes = 0
+  mapped = false                       // whether the small map is on show and needs its pictures
   private chunks = new Map<string, Chunk>()
   private known = new Map<string, [number, number, number]>()
   private workers: Worker[]
@@ -58,6 +61,9 @@ export class World {
     for (const c of [...this.chunks.values()]) this.drop(c)
   }
 
+  /** The picture of a chunk for the small map, once it is there. */
+  mapOf(cx: number, cy: number) { return this.chunks.get(`${cx}_${cy}`)?.map }
+
   private post(c: Chunk, m: Request) { this.workers[Math.abs(c.cx + c.cy) % 2].postMessage(m) }
 
   private distance(c: { cx: number; cy: number }, x: number, y: number) {
@@ -82,6 +88,10 @@ export class World {
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
       if (c.shops && !c.boards && d < SIGNS_ON) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
       else if (c.boards && d > SIGNS_OFF) { c.boards.dispose(); c.boards = undefined }
+      if (this.mapped && !c.mapAsked && c.px && d < MAP_ON) {
+        c.mapAsked = true
+        this.post(c, { op: 'map', key: c.key, px: MAP_PX })
+      }
       const px = d < 130 ? 2048 : d < 350 ? 1024 : 512
       // sharpen when close; only go back down once clearly further away
       if (c.state === 'ready' && c.asked !== px && (px > c.asked || d > (c.asked === 2048 ? 200 : 450))) {
@@ -133,6 +143,10 @@ export class World {
 
   private receive(r: Reply) {
     const c = this.chunks.get(r.key)
+    if (r.op === 'map') {
+      if (!c?.mapAsked || c.map) r.image.close(); else c.map = r.image
+      return
+    }
     if (r.op === 'paint') {
       if (!c?.ground || c.asked !== r.px) return r.image.close()
       const t = new THREE.Texture(r.image)
@@ -216,6 +230,7 @@ export class World {
   private drop(c: Chunk) {
     this.chunks.delete(c.key)
     this.post(c, { op: 'drop', key: c.key })
+    c.map?.close()
     if (!c.group) return
     this.removeSigns(c)
     c.boards?.dispose()

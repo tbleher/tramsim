@@ -31,10 +31,13 @@
 </main>
 
 <section id="hud" hidden>
-  <div id="display">
-    <span id="badge"></span>
-    <div><small id="label"></small><strong id="next"></strong></div>
-    <ol id="upcoming"></ol>
+  <div id="top">
+    <div id="display">
+      <span id="badge"></span>
+      <div><small id="label"></small><strong id="next"></strong></div>
+      <ol id="upcoming"></ol>
+    </div>
+    <button id="map" hidden><canvas></canvas></button>
   </div>
   <div id="controls">
     <output id="clock"></output>
@@ -44,6 +47,7 @@
     </div>
     <button id="pause">Pause</button>
     <button id="rate" title="Zeitraffer" aria-label="Zeitraffer">1×</button>
+    <button id="maps" title="Karte ein- und ausblenden (Taste M)">Karte</button>
     <button id="skip">Nächster Halt</button>
     <a id="streetview" target="_blank" rel="noopener noreferrer" title="Diese Stelle in Google Street View öffnen (neues Fenster)">Street View</a>
     <button id="leave">Aussteigen</button>

@@ -7,8 +7,9 @@ export interface ChunkData {
   base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[] }
-  | { op: 'paint'; key: string; px: number; season: Season } | { op: 'drop'; key: string }
+  | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'drop'; key: string }
 export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string } | { op: 'paint'; key: string; px: number; image: ImageBitmap }
+  | { op: 'map'; key: string; image: ImageBitmap }
 
 const GROUND: Record<string, string> = {
   pavement: '#c4bfb4', sand: '#d5c9a8', grass: '#8fae6b', wood: '#6f9257', garden: '#9ab873', pitch: '#a9b98a', water: '#6d9bab', railbed: '#978d80',
@@ -16,13 +17,18 @@ const GROUND: Record<string, string> = {
   dashes: '#e6e6e2', marking: '#e6e6e2',
   track: '#63666b', grasstrack: '#86a564',
 }
+/** Colours of the small map; other kinds of ground are left out there. */
+const MAP: Record<string, string> = {
+  sand: '#e6dfc9', grass: '#cfe0b8', wood: '#b9d3a2', garden: '#d5e3c1', pitch: '#cadbb6', water: '#9cc6dc', railbed: '#d8d3ca', plaza: '#f5f3ee',
+  path: '#f7f5f0', road: '#ffffff', cycleway: '#f7f5f0', platform: '#f7f5f0', track: '#ffffff', grasstrack: '#cfe0b8',
+}
 const hex = (s: string) => [1, 3, 5].map(i => Math.round(255 * (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2))
 const WALLS = ['#eee3c8', '#e8d6ae', '#f1ece0', '#e3cfa8', '#ead9c2', '#dcd6c8', '#efe2b8', '#e6c9a6',
   '#f0e6d3', '#d9cdb8', '#e9dfd2', '#e2d9bd', '#edd9b4', '#d3cec4', '#f2e9d2', '#e5d2bb'].map(hex)
 const ROOFS = ['#b0654a', '#a65a42', '#b8705a', '#9c5a48', '#a8664f', '#8f5748', '#b26d50', '#7d6a63'].map(hex)
 const FLATS = ['#9a9890', '#a5a29a', '#8f8f8c', '#adaaa0'].map(hex)
 
-const grounds = new Map<string, { head: ChunkHead; kinds: string[]; size: number }>()
+const grounds = new Map<string, { head: ChunkHead; kinds: string[]; size: number; roofs?: Float32Array }>()
 
 function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array): Mesh {
   const n = p.length / 3, pos = new Float32Array(3 * n), normal = new Float32Array(3 * n), color = new Uint8Array(3 * n)
@@ -111,17 +117,11 @@ function parapet(q: number, p: Int16Array): Mesh {
   return { pos: new Float32Array(pos), normal: new Float32Array(normal) }
 }
 
-let grain: OffscreenCanvas
-function paint(key: string, px: number, season: Season): ImageBitmap {
-  const colors = { ...GROUND, ...GREENS[season] }
-  const { head, kinds, size } = grounds.get(key)!
-  const canvas = new OffscreenCanvas(px, px), c = canvas.getContext('2d', { alpha: false })!
-  c.fillStyle = colors.pavement
-  c.fillRect(0, 0, px, px)
-  c.save()
-  c.scale(px / (size * 10), px / (size * 10))           // file units are decimetres
+/** The ground from above, north is up; kinds without a colour are skipped. */
+function draw(c: OffscreenCanvasRenderingContext2D, { head, kinds }: { head: ChunkHead; kinds: string[] }, colors: Record<string, string>) {
   c.lineCap = c.lineJoin = 'round'
   for (const [kind, width, ...rest] of head.ground) {
+    if (!colors[kinds[kind]]) continue
     const rings = (width ? [rest as unknown as number[]] : rest) as number[][]
     c.beginPath()
     for (const ring of rings.flatMap(r => Array.isArray(r[0]) ? r as unknown as number[][] : [r])) {
@@ -137,6 +137,45 @@ function paint(key: string, px: number, season: Season): ImageBitmap {
       c.stroke()
     } else c.fill('evenodd')
   }
+}
+
+/** Corners of all roof triangles from above in m, x east and y south, turned the same way round so that they can be filled as one. */
+function roofs(q: number, size: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array): Float32Array {
+  const out: number[] = []
+  for (let t = 0; t < idx.length; t += 3) {
+    if (attr[4 * idx[t] + 1] === 0) continue            // a wall
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]].map(i => [p[3 * i] / q, size - p[3 * i + 1] / q])
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    if (Math.abs(area) > .01) out.push(...a, ...(area > 0 ? [...b, ...c] : [...c, ...b]))
+  }
+  return new Float32Array(out)
+}
+
+function map(key: string, px: number): ImageBitmap {
+  const g = grounds.get(key)!, canvas = new OffscreenCanvas(px, px), c = canvas.getContext('2d', { alpha: false })!
+  c.fillStyle = '#ece9e2'
+  c.fillRect(0, 0, px, px)
+  c.scale(px / (g.size * 10), px / (g.size * 10))
+  draw(c, g, MAP)
+  c.scale(10, 10)
+  c.beginPath()
+  const r = g.roofs ?? []
+  for (let i = 0; i < r.length; i += 6) { c.moveTo(r[i], r[i + 1]); c.lineTo(r[i + 2], r[i + 3]); c.lineTo(r[i + 4], r[i + 5]); c.closePath() }
+  c.fillStyle = '#cdc3b5'
+  c.fill()
+  return canvas.transferToImageBitmap()
+}
+
+let grain: OffscreenCanvas
+function paint(key: string, px: number, season: Season): ImageBitmap {
+  const colors = { ...GROUND, ...GREENS[season] }
+  const ground = grounds.get(key)!, { size } = ground
+  const canvas = new OffscreenCanvas(px, px), c = canvas.getContext('2d', { alpha: false })!
+  c.fillStyle = colors.pavement
+  c.fillRect(0, 0, px, px)
+  c.save()
+  c.scale(px / (size * 10), px / (size * 10))           // file units are decimetres
+  draw(c, ground, colors)
   c.restore()
   if (px >= 1024) {                                     // a little grain, or large areas give no sense of speed
     if (!grain) {
@@ -155,7 +194,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
   const res = await fetch(m.url)
   if (!res.ok) throw new Error(`${res.status} for ${m.url}`)
   const c = parseChunk(await unpack(res)), has = (s: string) => s in c.head.sections
-  grounds.set(m.key, { head: c.head, kinds: m.kinds, size: m.size })
+  grounds.set(m.key, { head: c.head, kinds: m.kinds, size: m.size, roofs: has('bpos') ? roofs(m.q, m.size, c.i16('bpos'), c.u32('bidx'), c.u8('battr')) : undefined })
   const trees = has('trees') ? c.i16('trees') : undefined, t = trees && new Float32Array(trees.length)
   if (trees && t) for (let i = 0; i < t.length; i += 4)
     t.set([trees[i] / m.q, trees[i + 2] / m.q, -trees[i + 1] / m.q, trees[i + 3] / m.q], i)
@@ -178,6 +217,7 @@ onmessage = async (e: MessageEvent<Request>) => {
   const m = e.data
   if (m.op === 'drop') grounds.delete(m.key)
   else if (m.op === 'paint') { if (grounds.has(m.key)) { const image = paint(m.key, m.px, m.season); send({ op: 'paint', key: m.key, px: m.px, image }, [image]) } }
+  else if (m.op === 'map') { if (grounds.has(m.key)) { const image = map(m.key, m.px); send({ op: 'map', key: m.key, image }, [image]) } }
   else try { const data = await load(m); send({ op: 'load', key: m.key, data }, buffers(data)) }
   catch (err) { send({ op: 'load', key: m.key, error: String(err) }) }
 }
