@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
-import { nextAt, planPlatforms } from '../src/departures.ts'
-import { BUS_LENGTH, MINI_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
+import { nextAt, planPlatforms, renumber } from '../src/departures.ts'
+import { linesNear, BUS_LENGTH, MINI_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { arrival, departure, destination, isHoliday, lastStop, munichNow, nightOf, sameStops, serves, tripOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
@@ -329,6 +329,24 @@ test('traffic lights always let the tram pass and never jump', { skip: real }, (
       })
       old = now
     }
+  }
+})
+test('planning with only the lines near the ride changes nothing', { skip: real }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), read = (f: string) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
+  const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
+  const at = (line: string, k: number) => index.lines.findIndex((l: { line: string }) => l.line === line) + k
+  for (const [mine, hour, day, waits] of [[at('19', 0), 17, 0], [at('100', 1), 8, 4], [at('172', 0), 12, 0], [at('N81', 0), 27, 5], [at('X80', 1), 16, 2], [at('185', 0), 8, 0, 1]]) {
+    const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
+    const r = new Ride(withTrip(files[mine].data, trip)), p = r.point(r.data.stops[0].s), stand = waits ? { x: p.x + 300, y: p.y + 200, until: 400 } : undefined
+    const near = linesNear(index.lines, index.cell, mine, stand), some = near.map(i => files[i]), me = near.indexOf(mine)
+    assert.ok(me >= 0 && near.length < files.length * .8, `${index.lines[mine].file}: ${near.length} lines`)
+    const full = planTraffic(files, mine, r, day, stand), part = planTraffic(some, me, r, day, stand)
+    const signs = planPlatforms(files, mine, r, day, full), fewer = planPlatforms(some, me, r, day, part)
+    renumber(near, part, fewer)
+    // the runs of lines far away are missing, so runs are compared where trams use them
+    const plain = (t: typeof full) => ({ ...t, runs: 0, punctual: 0, trams: t.trams.map(o => ({ ...o, run: t.runs[o.run] })) })
+    assert.deepEqual(plain(part), plain(full), index.lines[mine].file)
+    assert.deepEqual(fewer, signs, index.lines[mine].file)
   }
 })
 test('other trams keep clear of ours and the lights know them', { skip: real }, () => {

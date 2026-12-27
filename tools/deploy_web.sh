@@ -1,16 +1,51 @@
 #!/bin/sh
 # Tests and builds the page and uploads it to the games site, folder /tram/. Does not touch the landing page.
+#
+# Every version of the city data has a folder of its own, data-<version>, and only index.html says which one is used
+# (through the script it names). index.html goes last, when all the rest has arrived and is checked. So until then
+# everybody plays the old version, however often the connection breaks. Run it again to go on with a broken upload.
+#
+# TARGET=/some/folder uploads to a folder on this computer instead, without tests, for trying it out.
 set -eu
 HOST=spiele-fam-bleher@spiele.fam-bleher.de
 ROOT=/srv/www/spiele.fam-bleher.de/tram
+TRIES=${TRIES:-30} PAUSE=${PAUSE:-20}
+export RSYNC_RSH="ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+if [ -n "${TARGET:-}" ]; then ROOT=$TARGET DEST=$TARGET; on_server() { sh -c "$1"; }
+else DEST=$HOST:$ROOT; on_server() { $RSYNC_RSH "$HOST" "$1"; }; fi
+
+again() {       # a command that may fail because of the connection
+	n=1
+	until "$@"; do
+		[ $n -lt $TRIES ] || { echo "Gave up after $n tries. The old version is still online; run this again later." >&2; exit 1; }
+		n=$((n + 1)); echo "$(date +%T) connection broken, try $n of $TRIES"; sleep $PAUSE
+	done
+}
+
 cd "$(dirname "$0")/../web"
 test -s public/data/index.json || { echo "No city data: run tools/build_data.py first" >&2; exit 1; }
-npm test
-npm run build
+[ -n "${TARGET:-}" ] || npm test
+DATA=data-$(sha1sum public/data/index.json | cut -c1-10)
+VITE_DATA=$DATA/ npm run build
+rm -r dist/data
+cp -a public/data "dist/$DATA"          # keeps the dates, so that a second run does not send everything again
 cp ../tools/htaccess dist/.htaccess
-# The page and the index of the data go last, so nobody gets a new page with old files.
-# Only then, and only inside the game's own folder, old files are deleted.
-rsync -rt --chmod=D755,F644 --exclude /index.html --exclude /data/index.json dist/ "$HOST:$ROOT/"
-rsync -rt --chmod=F644 dist/data/index.json "$HOST:$ROOT/data/"
-rsync -rt --chmod=F644 dist/index.html "$HOST:$ROOT/"
-rsync -rt --delete --stats --chmod=D755,F644 dist/ "$HOST:$ROOT/"
+
+echo "Uploading $DATA"
+again on_server "mkdir -p '$ROOT'"
+again rsync -rt --timeout=40 --chmod=D755,F644 --exclude /index.html dist/ "$DEST/"
+# compare the contents of everything before anybody gets to see it
+check() { left=$(rsync -rcn --timeout=120 --out-format=%n --exclude /index.html dist/ "$DEST/") || return 1; }
+again check
+if [ -n "$left" ]; then
+	echo "These files differ, sending them again: $(echo "$left" | wc -l)"
+	again rsync -rtc --timeout=120 --chmod=D755,F644 --exclude /index.html dist/ "$DEST/"
+	again check
+	[ -z "$left" ] || { echo "Files on the server still differ, the old version stays online" >&2; exit 1; }
+fi
+again rsync -t --timeout=40 --chmod=F644 dist/index.html "$DEST/"
+echo "$DATA is online"
+
+# Pages that are still open go on with the version before, so that one is kept. Assets get a new date with every upload:
+# old ones are no longer used.
+again on_server "cd '$ROOT' && touch '$DATA' && ls -dt data data-* 2>/dev/null | tail -n +3 | xargs -r rm -r -- && find assets -type f -mtime +30 -delete"

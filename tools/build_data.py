@@ -1594,6 +1594,14 @@ def cut(corners, looks, limit=120):
         todo += [(np.array([c[i], mid, c[o]]), np.array([k[i], tone, k[o]])), (np.array([mid, c[j], c[o]]), np.array([tone, k[j], k[o]]))]
 
 
+CELL = 500               # m; size of the squares that say roughly where a line runs, for the traffic planner of the client
+
+
+def cells(path):
+    """The squares a path (x, y, height, x, ...) runs through, as x, y, x, y, ..."""
+    return [v for c in sorted({(int(x // CELL), int(y // CELL)) for x, y in zip(path[::3], path[1::3])}) for v in c]
+
+
 PARSER = 1               # raise when parse_tile() changes, to ignore older caches
 
 
@@ -2339,12 +2347,13 @@ def main():
                 "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in crossing]}
         plan = f"times_{line}_{d}.json"
         info["times"] = plan
+        info["cells"] = cells(body["path"])
         first = trip["stops"].index(p["stops"][0])
         (new / plan).write_text(json.dumps(timetable(trip, first, len(p["stops"])), separators=(",", ":")))
         (new / name).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
         lines.append(info)
     version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]
-    (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "grid": GRID, "q": Q, "kinds": KINDS,
+    (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "cell": CELL, "grid": GRID, "q": Q, "kinds": KINDS,
                                                 "lines": lines, "chunks": listing}, ensure_ascii=False, separators=(",", ":")))
     shutil.rmtree(OUT, ignore_errors=True)
     new.rename(OUT)

@@ -94,7 +94,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
     Frame times in the woods of line 25: summer as before (27 ms), winter faster (about 23 ms).
   - `#line=10&t=600&date=2027-06-21&light=21.5` shows a ride in another season and at a fixed time of day.
 - Other trams: `planTraffic()` in `web/src/traffic.ts` plans them before the ride in a worker (`traffic-worker.ts`, loads
-  all lines once, about 7.5 MB compressed with the buses, plans in 1 to 2 s). They follow the timetable; a tram that would touch ours
+  each line once, only those near the ride, about 2.3 MB compressed; plans in 1 to 2 s). They follow the timetable; a tram that would touch ours
   or another one runs up to 150 s earlier or later for the whole ride, or is left out if nothing fits. Nobody reacts
   during the ride, so positions stay a pure function of time and skipping works. Our own tram is never changed.
   - `web/src/others.ts` draws them: full model within 110 m, instanced boxes up to 650 m. All `Tram`s share geometry.
@@ -102,8 +102,13 @@ parts if no data was built. After changes to rendering, also look at screenshots
     with trams crossing our way.
 - Published at `https://spiele.fam-bleher.de/tram/` by `tools/deploy_web.sh` (tests, build, rsync over ssh): **only when
   the user says so**. It touches only that folder. The game is not on the landing page yet, on the user's wish; do not
-  add it unasked. During an upload the game can be broken: names of chunks count from `origin`, which moves with new lines, so old and
-  new files do not fit together. `tools/htaccess` sets caching and compresses JSON there.
+  add it unasked. `tools/htaccess` sets caching and compresses JSON there.
+  - Old and new chunks do not fit together (their names count from `origin`, which moves with new lines). So each version of the data goes
+    into its own folder `data-<hash>`, built into the page by `VITE_DATA`; `index.html` is replaced last, after a comparison of
+    all contents, and switches everything at once. The version before is kept for pages that are open. Broken connections are tried again.
+    `TARGET=/some/folder tools/deploy_web.sh` tries it out on this computer.
+  - `cells` in `index.json` are the 500 m squares each line runs through; `linesNear()` picks by them the lines to load. The plan must stay
+    the same as with all lines (there is a test), only their numbers have to be put back (`renumber()`).
 - Resolution (`web/src/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
@@ -217,6 +222,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: The last 17: 157, 159, 183, 185, 186, 190, 192 to 196, X80, O7, N74 and N79 to N81 (218 rides in all, 5671 chunks, 175 MB).
   All bus lines but the four E lines are built.
 - 2026-12-27: Everything up to here published (93 bus lines).
+- 2026-12-27: Uploads that cannot break the published game, and only the lines near the ride are loaded (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

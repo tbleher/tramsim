@@ -81,6 +81,15 @@ export function railOf(data: LineData) {
   return r
 }
 
+/** Indices of the lines that may come into sight during a ride, by the squares of `cell` metres they run through. Never too few. */
+export function linesNear(lines: { cells: number[] }[], cell: number, mine: number, stand?: Stand): number[] {
+  const reach = Math.ceil(SIGHT / cell), seen = new Set<string>()
+  const own = [...lines[mine].cells, ...stand ? [Math.floor(stand.x / cell), Math.floor(stand.y / cell)] : []]
+  for (let i = 0; i < own.length; i += 2) for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++)
+    if (Math.hypot(Math.max(0, Math.abs(a) - 1), Math.max(0, Math.abs(b) - 1)) * cell <= SIGHT) seen.add(`${own[i] + a} ${own[i + 1] + b}`)
+  return lines.flatMap(({ cells }, line) => cells.some((x, i) => i % 2 === 0 && seen.has(`${x} ${cells[i + 1]}`)) ? [line] : [])
+}
+
 /** Where a passenger waits for the tram until a moment of the ride, before travelling with it. */
 export interface Stand { x: number; y: number; until: number }
 

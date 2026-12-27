@@ -19,7 +19,7 @@ import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, 
 import { AHEAD, World } from './world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
-const DATA = 'data/'
+const DATA: string = import.meta.env.VITE_DATA ?? 'data/'        // each published version has a folder of its own, see tools/deploy_web.sh
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const params = new URLSearchParams(location.hash.slice(1))    // #line=0&t=120&view=seat starts a ride directly
 

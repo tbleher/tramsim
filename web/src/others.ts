@@ -7,7 +7,7 @@ import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track } from './ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
-import { SIGHT, sizeOf, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
+import { linesNear, SIGHT, sizeOf, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
@@ -45,7 +45,7 @@ export class OtherTrams {
       if (id !== this.order) return                    // the passenger has changed trams meanwhile
       this.ready = true
       if (!traffic) return console.warn('no other trams:', error)
-      if (!this.tracks.length) this.tracks = paths!.map(p => new Track(p))
+      for (const [line, path] of paths!) this.tracks[line] ??= new Track(path)
       this.traffic = traffic
       this.onPlan?.(traffic, platforms!)
     }
@@ -59,7 +59,8 @@ export class OtherTrams {
     this.clear()
     this.ready = false
     const url = (f: string) => new URL(`${this.dir}${f}?v=${this.index.version}`, document.baseURI).href
-    this.worker.postMessage({ id: ++this.order, mine, trip, day, stand, files: this.index.lines.map(l => [url(l.file), url(l.times)]) } satisfies Order)
+    const { lines, cell } = this.index, near = linesNear(lines, cell, mine, stand)
+    this.worker.postMessage({ id: ++this.order, near, mine, trip, day, stand, files: near.map(l => [url(lines[l].file), url(lines[l].times)]) } satisfies Order)
   }
 
   clear() {

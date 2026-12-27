@@ -43,7 +43,8 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **Some buses run up to two and a half minutes late, night buses up to three**, because their timetable is too tight: night buses and lines 135, 164, 181, 188 and 189,
   and a little on others. N81 gets nearly ten minutes late: here it stops at all 53 stops, really only on request.
 - **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 163, 167 and N41.
-- **Each ride loads the timetables of all lines** for the other vehicles, about 7.5 MB (0.9 MB without buses), once per visit.
+- **Each ride loads the routes and timetables of all lines near it** for the other vehicles, about 2.3 MB, up to 5 MB on long rides through
+  the middle of the city. What has been loaded is used again for the next rides.
 - **A bus always has green**, also where a tram crosses at the same moment.
 - **The ride ends at the last stop**, without turning round.
 - **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.

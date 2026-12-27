@@ -3,10 +3,11 @@
 export interface Index {
   version: string
   origin: [east: number, north: number]     // UTM 32 position of the local zero point
-  chunk: number; grid: number; q: number; kinds: string[]
-  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; bus?: boolean; solo?: boolean; mini?: boolean }[]
+  chunk: number; cell: number; grid: number; q: number; kinds: string[]
+  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; cells: number[]; bus?: boolean; solo?: boolean; mini?: boolean }[]
   chunks: [number, number, number][]
 }
+// cells: x, y, x, y, ... of the squares of `cell` metres that the line runs through
 /** Post with name plates; metres from the corner and the base of the chunk, street direction in degrees from east. */
 /** Name board on a facade; z is its lower edge, facing the direction it looks to, in degrees from east. */
 export type ShopSign = [x: number, y: number, z: number, facing: number, width: number, name: string, kind: number]

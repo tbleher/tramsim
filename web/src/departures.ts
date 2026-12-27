@@ -87,3 +87,11 @@ export function nextAt(p: Platform, clock: number, rows: number): { minutes: num
   }
   return out
 }
+
+/** Plans made with only some of the lines: put in the places these have among all lines. */
+export function renumber(near: number[], traffic: Traffic, platforms: Platform[]) {
+  for (const run of traffic.runs) run.line = near[run.line]
+  for (const shift of traffic.shifts) shift[0] = near[shift[0]]
+  traffic.punctual = Object.fromEntries(Object.entries(traffic.punctual).map(([key, late]) => { const [line, profile] = key.split(' '); return [`${near[+line]} ${profile}`, late] }))
+  for (const p of platforms) for (const n of p.next) n[1] = near[n[1]]
+}
