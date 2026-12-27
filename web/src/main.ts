@@ -23,6 +23,11 @@ const DATA: string = import.meta.env.VITE_DATA ?? 'data/'        // each publish
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const params = new URLSearchParams(location.hash.slice(1))    // #line=0&t=120&view=seat starts a ride directly
 
+// phones show the credits in one line; a tap opens and closes them, one anywhere else closes them
+const sources = $('sources'), showCredits = (on: boolean) => sources.setAttribute('aria-expanded', String(on))
+sources.onclick = () => showCredits(sources.getAttribute('aria-expanded') !== 'true')
+addEventListener('pointerdown', e => { if (!$('credits').contains(e.target as Node)) showCredits(false) }, true)
+
 // ---------------------------------------------------------------- scene
 const canvas = $<HTMLCanvasElement>('view')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })

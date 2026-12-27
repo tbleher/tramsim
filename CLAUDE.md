@@ -172,7 +172,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
 - Licences, checked 2026-12-25: LoD2, DGM1 and the MVG feed are CC BY 4.0, OpenStreetMap is ODbL (share-alike). The
-  footer wording "(Daten verändert)" and the links are required; keep them, and `web/public/lizenzen.html`, up to date
+  footer wording "(Daten verändert)" and the links are required (on phones behind a line with the names of the sources, one tap away); keep them, and `web/public/lizenzen.html`, up to date
   when adding a data source or library. Details in `README.md`.
 
 ## Status and history
@@ -223,6 +223,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   All bus lines but the four E lines are built.
 - 2026-12-27: Everything up to here published (93 bus lines).
 - 2026-12-27: Uploads that cannot break the published game, and only the lines near the ride are loaded (not published yet).
+- 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

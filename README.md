@@ -81,7 +81,7 @@ Checked on 2026-12-25 at the publishers:
 | three.js | MIT | `web/node_modules/three/LICENSE` |
 | Noto Sans (sign letters) | SIL OFL 1.1 | font file |
 
-Publishing, also commercially, is allowed if the credits stay visible: the footer of the page and
+Publishing, also commercially, is allowed if the credits stay visible: the footer of the page (on phones one line that opens it) and
 `web/public/lizenzen.html`. ODbL is share-alike: the data derived from OpenStreetMap in the chunk files stays under ODbL,
 and anyone who uses the published page may ask for that data or for the method used to make it. Publishing this repository,
 or at least `tools/`, answers that.

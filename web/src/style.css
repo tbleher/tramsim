@@ -82,8 +82,17 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 #credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }
 #credits a { color: inherit; }
-@media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #controls { bottom: 5.2rem; } #map { width: 9rem; height: 9rem; } #controls button, #controls a { padding: 0 .55rem; } }
+#sources { display: none; }
+@media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #map { width: 9rem; height: 9rem; } #controls button, #controls a { padding: 0 .55rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
-@media (max-width: 40rem) {
-  #start { margin-top: 1rem; max-height: calc(100% - 8rem); }   /* the credits take four lines here */
+/* phones: one line with the names of the sources, which opens the full credits */
+@media (max-width: 40rem), (max-height: 30rem) {
+  #start { margin-top: 1rem; max-height: calc(100% - 4rem); }
+  #credits { padding: 0; background: #fbfaf6; }
+  #sources { display: block; width: 100%; min-height: 2rem; padding: 0 .75rem; overflow: hidden; font: inherit; color: inherit; white-space: nowrap; text-overflow: ellipsis;
+    background: none; border: 0; cursor: pointer; }
+  #sources:focus-visible { outline-offset: -3px; }
+  #credit { display: none; padding: .6rem .75rem .3rem; font-size: .85rem; line-height: 1.7; }
+  #credits:has(#sources[aria-expanded="true"]) { display: flex; flex-direction: column-reverse; box-shadow: 0 -4px 20px #10202f40; }
+  #sources[aria-expanded="true"] + #credit { display: block; }
 }
