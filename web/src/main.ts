@@ -291,6 +291,10 @@ function setMap(on: boolean) {
   $('maps').setAttribute('aria-pressed', String(on))
   if (world) world.mapped = on
   drawn = 0
+}
+function toggleMap() {
+  const on = !!$('map').hidden
+  setMap(on)
   try { localStorage.setItem('karte', on ? '1' : '') } catch { /* then not */ }
 }
 function setWide(wide: boolean) {
@@ -299,7 +303,7 @@ function setWide(wide: boolean) {
   $('map').setAttribute('aria-label', `Karte: ${$('map').title}`)
   drawn = 0
 }
-$('maps').onclick = () => setMap(!!$('map').hidden)
+$('maps').onclick = toggleMap
 $('map').onclick = () => setWide(!map.wide)
 function drawMap(r: Ride, s: number, now: number) {
   if ($('map').hidden || now - drawn < MAP_MS) return
@@ -391,7 +395,7 @@ addEventListener('keydown', e => {
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
   else if (e.key === 'n') skip()
-  else if (e.key === 'm') setMap(!!$('map').hidden)
+  else if (e.key === 'm') toggleMap()
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
 
@@ -502,8 +506,8 @@ async function init() {
   scene.add(world.root)
   map = new Minimap($('map').querySelector('canvas')!, index.chunk, (cx, cy) => world.mapOf(cx, cy), index.lines.map(l => l.at))
   setWide(false)
-  let on = false
-  try { on = !!localStorage.getItem('karte') } catch { /* then off */ }
+  let on = true
+  try { on = localStorage.getItem('karte') !== '' } catch { /* then on */ }
   setMap(on)
   others = new OtherTrams(index, DATA)
   displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())

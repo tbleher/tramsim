@@ -160,7 +160,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
   - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
     jump at a change.
-- Small map (`web/src/minimap.ts`), button "Karte" or key M, off at first; the choice is kept in `localStorage` (`karte`). North is up.
+- Small map (`web/src/minimap.ts`), button "Karte" or key M, on at first; a choice is kept in `localStorage` (`karte`). North is up.
   - Surroundings: 900 m wide, pictures of the chunks painted by `worker.ts` (`map()`) from the ground shapes and the roof triangles
     already loaded, only while the map is on. A click switches to the whole route: no city there, only the lines from stop to stop.
   - On a connection it shows all legs and the walks (`showRoute()`). Drawn every 80 ms; no measurable cost in the frame rate.
@@ -223,7 +223,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   All bus lines but the four E lines are built.
 - 2026-12-27: Everything up to here published (93 bus lines).
 - 2026-12-27: Uploads that cannot break the published game, and only the lines near the ride are loaded (not published yet).
-- 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap (not published yet).
+- 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap; small map on at first (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

@@ -88,6 +88,8 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 /* phones: one line with the names of the sources, which opens the full credits */
 @media (max-width: 40rem), (max-height: 30rem) {
   #start { margin-top: 1rem; max-height: calc(100% - 4rem); }
+  #map { width: 9rem; height: 9rem; }
+  #hint { display: none; }
   #credits { padding: 0; background: #fbfaf6; }
   #sources { display: block; width: 100%; min-height: 2rem; padding: 0 .75rem; overflow: hidden; font: inherit; color: inherit; white-space: nowrap; text-overflow: ellipsis;
     background: none; border: 0; cursor: pointer; }
