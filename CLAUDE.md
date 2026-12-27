@@ -42,7 +42,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  14 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+  38 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -108,7 +108,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses: lines 50 to 64 and 100 (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
+- Buses: lines 50 to 64 and 100, 16 city lines and 8 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
@@ -122,9 +122,17 @@ parts if no data was built. After changes to rendering, also look at screenshots
     lanes and lets the road dip below low bridges.
   - If the MVG shape would need more than 75 km/h between stops (line 50), the usual OSM route is taken.
   - Never buffer the union of all bus lanes at once, it takes many minutes: `widened()`.
+  - `ease()` runs last and spreads steps where the lanes meet bridges, lids and dug-out roads over the ground before them. Tunnels
+    are dug out along the bus lane where the road bends just outside (`lanes` in `_axis()`, `_dig_mouths()`). `drive()` is the height of a bus.
   - `road_marks()` adds kerbs, lane lines, stop lines and the asphalt the bus needs, only within 120 m of a bus line (ground
     kinds `kerb`, `dashes`, `marking`).
-  - `web/src/bus.ts`: 18 m articulated bus, a general type in code, no emblem. `web/src/trail.ts`: only the front axle follows
+  - `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
+    whose places are exchanged in the MVG data. `with_ends()` adds what the MVG shape lacks at its ends, from OSM; a shape that
+    turns back on itself is replaced by the OSM route.
+  - Length of the buses, told by the user (2026-12-27): lines that come at least every 10 minutes at best have long buses, those with 20
+    minutes or more at best the shorter ones. Exceptions: 135 and 158 (not built) have very short buses with only 12 seats.
+  - N43 and N44 are rings from Ostbahnhof to Ostbahnhof, with one direction only.
+  - `web/src/bus.ts`: 18 m articulated bus and 12 m bus (`solo: true` in the data, `SOLO` in `build_data.py`), general types in code, no emblem. `web/src/trail.ts`: only the front axle follows
     the lane, the others are pulled; a pure function of the distance. `Vehicle` in `tram.ts` is what tram and bus share.
   - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
   - Other buses are planned together with the trams (`traffic.ts`: `Rail.bus` sets length and width) and seen from both;
@@ -190,6 +198,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-26: Trips over a part of the route, about 900 more on a weekday.
 - 2026-12-26: Buses, connections and trips over a part of the route published.
 - 2026-12-27: Small map (not published yet).
+- 2026-12-27: 24 more bus lines: 16 city lines and 8 night lines, with a shorter bus on the less frequent ones (110 rides in all,
+  3405 chunks, 117 MB; not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

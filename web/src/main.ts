@@ -35,7 +35,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
-let bus: Bus | undefined, vehicle: Vehicle = tram        // the bus is built for the first ride with one
+let bus: Bus | undefined, solo: Bus | undefined, vehicle: Vehicle = tram        // the bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
 const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
 let season = seasonOf(natural)
@@ -110,7 +110,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
-    const next = data.bus ? bus ??= new Bus() : tram
+    const next = data.solo ? solo ??= new Bus(true) : data.bus ? bus ??= new Bus() : tram
     if (next !== vehicle) {
       vehicle = next
       scene.add(vehicle.root)
@@ -415,7 +415,7 @@ function rideCard(rides: number[]) {
   const l = index.lines[rides[0]], stopsOf = rides.map(i => sameStops(l.stops, index.lines[i].stops))
   const b = document.createElement('button'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
   b.className = 'ride'
-  text.textContent = `Richtung ${l.headsign}`
+  text.textContent = l.from === l.to ? 'Ringfahrt' : `Richtung ${l.headsign}`
   s.textContent = `ab ${l.from}`
   text.append(s)
   m.textContent = `Fahrzeit ${l.minutes} Min.`
@@ -511,7 +511,8 @@ async function init() {
     return b
   }))
   const buttons = [...$('lines').children]                // night lines and buses start a new row
-  for (const k of [names.findIndex(n => n.startsWith('N')), names.findIndex(n => index.lines.some(l => l.line === n && l.bus))])
+  const isBus = (n: string) => index.lines.some(l => l.line === n && l.bus)
+  for (const k of [names.findIndex(n => n.startsWith('N')), names.findIndex(isBus), names.findIndex(n => n.startsWith('N') && isBus(n))])
     if (k > 0) $('lines').insertBefore(document.createElement('i'), buttons[k])
   const now = today, day = $<HTMLSelectElement>('day')
   wish = now.time

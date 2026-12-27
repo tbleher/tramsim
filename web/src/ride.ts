@@ -6,6 +6,7 @@ export interface Stop { name: string; s: number; arr: number; dep: number }
 export interface LineData {
   line: string; color: string; headsign: string; step: number
   bus?: boolean             // drives on the road; without it: a tram
+  solo?: boolean            // a bus of 12 m without a joint
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
   beyond?: boolean          // the vehicle goes on from the last stop, outside the built route

@@ -23,13 +23,14 @@ export class OtherTrams {
   private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
   private tracks: Track[] = []
   private order = 0
-  private pool: { tram: Vehicle; bus: boolean; sign: string; used: number }[] = []      // used: index of the tram shown, or -1
+  private pool: { tram: Vehicle; kind: string; sign: string; used: number }[] = []      // used: index of the tram shown, or -1
   private far: THREE.InstancedMesh
   private panes: THREE.InstancedMesh
   private paneMaterial = new THREE.MeshBasicMaterial()
   private spot = new THREE.Object3D()
   private farBus: { body: THREE.InstancedMesh; panes: THREE.InstancedMesh }[]
   private spots = [new THREE.Object3D(), new THREE.Object3D()]
+  private one = [new THREE.Object3D()]
 
   constructor(private index: Index, private dir: string) {
     const { body, panes } = simple()
@@ -72,7 +73,8 @@ export class OtherTrams {
     if (!this.traffic) return
     const { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
-    let n = 0, buses = 0
+    let n = 0
+    const buses = [0, 0, 0]              // front and rear sections, short buses
     trams.forEach((o, i) => {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
@@ -82,14 +84,15 @@ export class OtherTrams {
         if (shown) { shown.used = -1; shown.tram.root.visible = false }
         if (d > SIGHT) return
         if (this.index.lines[run.line].bus) {
-          if (buses === BUSES) return
-          placeSections(this.spots, track, at)
-          this.spots.forEach((spot, k) => {
+          const solo = this.index.lines[run.line].solo, spots = solo ? this.one : this.spots, first = solo ? 2 : 0
+          if (buses[first] === BUSES) return
+          placeSections(spots, track, at)
+          spots.forEach((spot, i) => {
+            const k = first + i
             spot.updateMatrix()
-            this.farBus[k].body.setMatrixAt(buses, spot.matrix)
-            this.farBus[k].panes.setMatrixAt(buses, spot.matrix)
+            this.farBus[k].body.setMatrixAt(buses[k], spot.matrix)
+            this.farBus[k].panes.setMatrixAt(buses[k]++, spot.matrix)
           })
-          buses++
           return
         }
         if (n + SECTIONS > MOST * SECTIONS) return
@@ -103,18 +106,18 @@ export class OtherTrams {
     })
     if (n || this.far.count) this.far.instanceMatrix.needsUpdate = this.panes.instanceMatrix.needsUpdate = true
     this.far.count = this.panes.count = n
-    for (const { body, panes } of this.farBus) {
-      if (buses || body.count) body.instanceMatrix.needsUpdate = panes.instanceMatrix.needsUpdate = true
-      body.count = panes.count = buses
-    }
+    this.farBus.forEach(({ body, panes }, k) => {
+      if (buses[k] || body.count) body.instanceMatrix.needsUpdate = panes.instanceMatrix.needsUpdate = true
+      body.count = panes.count = buses[k]
+    })
   }
 
   /** A detailed tram that is free, best one with the right signs already. */
   private fetch(i: number, run: Run) {
-    const { line, bus = false } = this.index.lines[run.line], sign = `${line} ${run.headsign}`, free = this.pool.filter(p => p.used < 0 && p.bus === bus)
+    const { line, bus, solo } = this.index.lines[run.line], kind = solo ? 'solo' : bus ? 'bus' : 'tram', sign = `${line} ${run.headsign}`, free = this.pool.filter(p => p.used < 0 && p.kind === kind)
     let p = free.find(p => p.sign === sign) ?? (this.pool.length >= 6 ? free[0] : undefined)
     if (!p) {
-      this.pool.push(p = { tram: bus ? new Bus() : new Tram(), bus, sign: '', used: -1 })
+      this.pool.push(p = { tram: bus ? new Bus(solo) : new Tram(), kind, sign: '', used: -1 })
       this.root.add(p.tram.root)
     }
     if (p.sign !== sign) p.tram.setLine(line, run.headsign)

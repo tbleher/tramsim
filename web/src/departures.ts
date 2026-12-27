@@ -18,7 +18,7 @@ export interface Platform {
 }
 
 export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day: number, traffic: Pick<Traffic, 'shifts' | 'punctual'>): Platform[] {
-  const tracks = files.map(f => new Track(f.data.path)), rails = tracks.map((t, i) => new Rail(t, files[i].data.bus)), me = rails[mine]
+  const tracks = files.map(f => new Track(f.data.path)), rails = tracks.map((t, i) => new Rail(t, files[i].data)), me = rails[mine]
   const heading = (t: Track, s: number) => { const a = t.point(s - 5), b = t.point(s + 5); return Math.atan2(b.y - a.y, b.x - a.x) }
   type Group = { name: string; line: number; s: number; x: number; y: number; a: number; calls: [line: number, stop: number][] }
   const groups: Group[] = []
