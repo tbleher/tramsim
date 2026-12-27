@@ -47,14 +47,16 @@ GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
 DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
-BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 140 142 143 144 150 151 153 154 155 "      # see "bus lanes" below
-             "158 160 161 162 163 165 166 167 168 169 177 178 180 182 187 197 198 X36 N40 N41 N43 N44 N45 N72 N76 N77 N78").split()
+# see "bus lanes" below
+BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 139 140 141 142 143 144 145 "
+             "149 150 151 153 154 155 158 160 161 162 163 164 165 166 167 168 169 170 171 173 175 177 178 180 181 "
+             "182 187 188 189 191 197 198 199 X36 N40 N41 N43 N44 N45 N71 N72 N75 N76 N77 N78").split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
 # Lines 135 and 158 have very small buses with 12 seats, 8 m long.
-SOLO = {"134", "136", "140", "144", "165", "167", "178", "182", "187", "198", *(l for l in BUS_LINES if l.startswith("N"))}
+SOLO = {*"134 136 140 144 149 165 167 170 171 178 182 187 188 189 191 198 199".split(), *(l for l in BUS_LINES if l.startswith("N"))}
 MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
-ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}}
+ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}, "199": {"Berg am Laim", "Neubiberg, Campeon West"}}
 SWAPPED = [("de:09162:226:31:71", "de:09162:227:32:72")]     # Kemnatenstraße and Hirschgartenallee northbound: MVG has each at the other's place
 TRACK_STEP = 2.5     # spacing of track points in m
 RUNOUT = 150         # track kept beyond the first and last stop in m
@@ -1612,6 +1614,20 @@ def tile_bridges(path):
     return [(base, float(v[:, 2].max())) for _, code, base, v, _, _ in parse_tile(path) if code.startswith("53001") and not base.is_empty]
 
 
+def thin(v, tri, kind):
+    """A slab below the roof of a solid bridge, for one without lower corners where the track passes below it."""
+    top = v[tri[np.isin(kind[tri[:, 0]], (1, 2))]]
+    low, edges = top - (0, 0, SLAB), collections.defaultdict(list)
+    for c in top:
+        for a, b in zip(c, np.roll(c, -1, axis=0)):
+            edges[frozenset((tuple(a.round(2)), tuple(b.round(2))))].append((a, b))
+    down = np.array((0, 0, SLAB))
+    sides = [t for e in edges.values() if len(e) == 1 for a, b in e for t in ((a, a - down, b), (b, a - down, b - down))]
+    all_ = np.concatenate([top, low[:, ::-1], np.array(sides).reshape(-1, 3, 3)])
+    kinds = np.repeat([2, 3, 0], [3 * len(top), 3 * len(low), 3 * len(sides)])
+    return all_.reshape(-1, 3), np.arange(3 * len(all_)).reshape(-1, 3), kinds
+
+
 def read_buildings(args):
     """Return {chunk: [(vertices, triangles, attributes)]} for one LoD2 tile.
 
@@ -1633,13 +1649,21 @@ def read_buildings(args):
             continue
         near = rail_points[shapely.contains_xy(base.buffer(3), rail_points[:, 0], rail_points[:, 1])] if base.intersects(tracks) else []
         if len(near):
+            under = base.intersection(tracks)
+            if bridge and np.isin(kind, (1, 2)).any():
+                top = {}
+                for x, y, z in v:
+                    top[round(x, 1), round(y, 1)] = max(z, top.get((round(x, 1), round(y, 1)), z))
+                foot = [(x + ox, y + oy) for x, y, z in v if z < top[round(x, 1), round(y, 1)] - .3]
+                if not shapely.dwithin(shapely.points(np.reshape(foot, (-1, 2))), under, 15).any():
+                    v, tri, kind = thin(v, tri, kind)
             if bridge:
                 spots = [(round(x, 1), round(y, 1)) for x, y in v[:, :2]]
                 top = {}
                 for k, z in zip(spots, v[:, 2]):
                     top[k] = max(top.get(k, z), z)
                 v[:, 2] = np.maximum(v[:, 2], [top[k] - SLAB for k in spots])
-                close = shapely.dwithin(shapely.points(v[:, :2] + (ox, oy)), base.intersection(tracks), 15)
+                close = shapely.dwithin(shapely.points(v[:, :2] + (ox, oy)), under, 15)
                 v[close, 2] = np.maximum(v[close, 2], near[:, 2].max() + 4.3)
             else:
                 v[:, 2] = np.maximum(v[:, 2], near[:, 2].max() + CLEARANCE)
@@ -1675,7 +1699,7 @@ def crossings(named, lines):
     shapely.prepare(lines)
     found = []
     for p, names in sorted(at.items()):
-        if len(names) < 2 or lines.distance(Point(p)) > SIGN_REACH:
+        if len(names) < 2 or not lines.dwithin(Point(p), SIGN_REACH):
             continue
         for c in found:                              # streets with two carriageways meet several times
             if math.dist(c[0], p) < 30:
@@ -1686,12 +1710,15 @@ def crossings(named, lines):
     return found
 
 
-def footprints(args):
-    """Outlines of the buildings in a tile that come near one of the points."""
-    path, points, reach = args
-    tree = STRtree(shapely.points(points))
-    bases = [base for _, code, base, *_ in parse_tile(path) if not code.startswith("53001")]
-    return [bases[i] for i in np.unique(tree.query(bases, predicate="dwithin", distance=reach)[0])] if bases else []
+def nearby(args):
+    """From one building tile: the outlines near the crossings, and (outline, corners of its walls) of the houses near the shops."""
+    path, crossings_, reach, places, reach2 = args
+    all_ = [(base, v, kind) for _, code, base, v, _, kind in parse_tile(path) if not code.startswith("53001")]
+    if not all_:
+        return [], []
+    near = lambda points, reach: np.unique(STRtree(shapely.points(points)).query([b for b, _, _ in all_], predicate="dwithin", distance=reach)[0])
+    return ([all_[i][0] for i in near(crossings_, reach)],
+            [(all_[i][0], all_[i][1][all_[i][2] == 0]) for i in near(places, reach2) if not all_[i][0].is_empty])
 
 
 def street_signs(osm, found, walls, trees, decks, lanes):
@@ -1719,7 +1746,7 @@ def street_signs(osm, found, walls, trees, decks, lanes):
         cost[np.unique(trunks.query(spots, predicate="dwithin", distance=1.5)[0])] += 4
         i = int(cost.argmin())
         plates = []
-        for n in sorted(names, key=lambda n: kerb[n][i])[:4]:
+        for n in sorted(sorted(names), key=lambda n: kerb[n][i])[:4]:        # the same order in every build
             if kerb[n][i] < 9:
                 l = min((l for l, m, _ in close if m == n), key=lambda l: l.distance(spots[i]))
                 s = l.project(spots[i])
@@ -1780,14 +1807,6 @@ def short_name(name, known):
     return name if all(c in known for c in name) else ""
 
 
-def facades(args):
-    """(footprint, corners of its walls) of the buildings in a tile that come near one of the points."""
-    path, points, reach = args
-    tree = STRtree(shapely.points(points))
-    all_ = [(base, v[kind == 0]) for _, code, base, v, _, kind in parse_tile(path) if not code.startswith("53001") and not base.is_empty]
-    return [all_[i] for i in np.unique(tree.query([b for b, _ in all_], predicate="dwithin", distance=reach)[0])] if all_ else []
-
-
 def shop_signs(places, houses, named, ways, surface):
     """Boards on the facades: [(x, y, z of the lower edge, direction it faces in degrees, width, name, kind)].
 
@@ -1840,7 +1859,7 @@ def shop_signs(places, houses, named, ways, surface):
     for cost, i, k, t, name, kind in sorted(options):
         a, u, ln, n, _, top = edges(i)[k]
         at = lambda t, off: (a[0] + u[0] * t + n[0] * off, a[1] + u[1] * t + n[1] * off)
-        if ways.distance(Point(at(t, 0))) > SHOP_REACH or any(m == name and math.dist(q, at(t, 0)) < 40 for m, q in seen):
+        if not ways.dwithin(Point(at(t, 0)), SHOP_REACH) or any(m == name and math.dist(q, at(t, 0)) < 40 for m, q in seen):
             continue
         width = min(10, ln - .2, .6 + .52 * len(name))
         if width < max(1.2, .2 * len(name)):
@@ -1940,7 +1959,7 @@ def tram_signals(path, stops, nodes, cars, tracks, walls, surface, covered, to_f
     beside = [(cars[i], float(line.project(stand[i]))) for i in np.flatnonzero(shapely.dwithin(line, stand, 32))]
     out, heading = [], lambda s: math.atan2(*(np.subtract(line.interpolate(s + 1).coords[0], line.interpolate(s - 1).coords[0]))[::-1])
     turn = lambda a, b: (b - a + math.pi) % (2 * math.pi) - math.pi
-    clear = lambda x, y, d: tracks.distance(Point(x, y)) > d and not len(walls.query(Point(x, y), predicate="dwithin", distance=.3))
+    clear = lambda x, y, d: not tracks.dwithin(Point(x, y), d) and not len(walls.query(Point(x, y), predicate="dwithin", distance=.3))
     for i, g in enumerate(groups):
         stop = max((f for f in fronts if f <= g[0]), default=-99)
         s = max(g[0] - 3, stop + 2)                    # never behind the front of a waiting tram
@@ -2180,9 +2199,10 @@ def main():
     ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
     shapely.prepare(ways)
     found = crossings(osm["named"], ways)
-    nodes = [n for n in signals if ways.distance(Point(n[:2])) < 60]
+    nodes = [n for n in signals if ways.dwithin(Point(n[:2]), 60)]        # much faster than the distance: only looks nearby
+    places = [p for p in shops() if ways.dwithin(Point(p[0]), SHOP_REACH + 45)]
     with cf.ProcessPoolExecutor(4) as ex:
-        walls = [b for part in ex.map(footprints, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45) for f in files]) for b in part]
+        walls, houses = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25) for f in files])))
     log(f"{len(walls)} buildings near crossings")
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
     rails_all = unary_union([l for l, _ in osm["tram"]])
@@ -2198,13 +2218,10 @@ def main():
         cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
         signs[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, surface(x, y), plates))
     log(f"{sum(map(len, signs.values()))} street name signs at {len(found)} crossings")
-    places = [p for p in shops() if ways.distance(Point(p[0])) < SHOP_REACH + 45]
-    with cf.ProcessPoolExecutor(4) as ex:
-        houses = [h for part in ex.map(facades, [(f, [p[0] for p in places], 25) for f in files]) for h in part]
     boards, n = collections.defaultdict(list), 0
     for x, y, z, *rest in shop_signs(places, houses, osm["named"], ways, surface):
         cx, cy = int((x - ox) // CHUNK), int((y - oy) // CHUNK)
-        if (cx, cy) in wanted and math.isfinite(z) and lanes.distance(Point(x, y)) > 2.5:
+        if (cx, cy) in wanted and math.isfinite(z) and not lanes.dwithin(Point(x, y), 2.5):
             boards[cx, cy].append((x - ox - cx * CHUNK, y - oy - cy * CHUNK, z, *rest))
             n += 1
     log(f"{n} shop names of {len(places)} places near the lines, at most {max(map(len, boards.values()), default=0)} in a chunk")

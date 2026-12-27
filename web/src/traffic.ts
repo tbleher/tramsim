@@ -73,12 +73,19 @@ export function touching(a: Rail, sa: number, b: Rail, sb: number): boolean {
   return false
 }
 export { Rail }
+const made = new WeakMap<LineData, { track: Track; rail: Rail }>()
+/** Track and rail of a line, made only once: there are many lines, and every ride needs them all. */
+export function railOf(data: LineData) {
+  let r = made.get(data)
+  if (!r) { const track = new Track(data.path); made.set(data, r = { track, rail: new Rail(track, data) }) }
+  return r
+}
 
 /** Where a passenger waits for the tram until a moment of the ride, before travelling with it. */
 export interface Stand { x: number; y: number; until: number }
 
 export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: number, stand?: Stand): Traffic {
-  const rails = files.map(f => new Rail(new Track(f.data.path), f.data))
+  const rails = files.map(f => railOf(f.data).rail)
   const ticks = Math.floor(ride.duration / TICK) + 1, own = Float64Array.from({ length: ticks }, (_, i) => ride.at(i * TICK).s)
   const punctual: Traffic['punctual'] = {}, shifts: Traffic['shifts'] = []
   const runs: Run[] = [], known = new Map<string, number>()
@@ -200,10 +207,10 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
 
 /** The line whose trams end where this one starts, or -1. */
 export function follows(files: LineFiles[], line: number): number {
-  const { data } = files[line], p = new Track(data.path).point(data.stops[0].s)
+  const { data } = files[line], p = railOf(data).track.point(data.stops[0].s)
   return files.findIndex(({ data: o }, i) => {
     if (i === line || o.line !== data.line) return false
-    const q = new Track(o.path).point(o.turn ?? o.stops[o.stops.length - 1].s)
+    const q = railOf(o).track.point(o.turn ?? o.stops[o.stops.length - 1].s)
     return Math.hypot(p.x - q.x, p.y - q.y) < 3
   })
 }
@@ -219,6 +226,7 @@ function passes(ride: Ride, rails: Rail[], mine: number, runs: Run[], trams: Oth
       for (let k = 0; k < r.x.length; k += 2) {
         const d = Math.hypot(r.x[k] - me.x[i], r.y[k] - me.y[i])
         if (d < best && Math.abs(Math.cos(heading(r, k - 40) - a)) > .8) { best = d; at = k - 40 }
+        else if (d > best + 4) k += 2 * Math.floor((d - best) / 2) - 2       // points are 1 m apart: none nearer until there
       }
       return at
     })

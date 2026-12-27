@@ -1,6 +1,6 @@
 // What the departure displays at the stops show, and where they stand. Pure maths, planned together with the other trams.
 import { Track, type Ride } from './ride.ts'
-import { lengthOf, Rail, type LineFiles, type Traffic } from './traffic.ts'
+import { lengthOf, railOf, type LineFiles, type Traffic } from './traffic.ts'
 import { departure, destination, lastStop, serves, tripsAround } from './timetable.ts'
 
 const SAME = 30                     // m; stops of the same name and direction this close share their departures
@@ -18,7 +18,7 @@ export interface Platform {
 }
 
 export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day: number, traffic: Pick<Traffic, 'shifts' | 'punctual'>): Platform[] {
-  const tracks = files.map(f => new Track(f.data.path)), rails = tracks.map((t, i) => new Rail(t, files[i].data)), me = rails[mine]
+  const tracks = files.map(f => railOf(f.data).track), rails = files.map(f => railOf(f.data).rail), me = rails[mine]
   const heading = (t: Track, s: number) => { const a = t.point(s - 5), b = t.point(s + 5); return Math.atan2(b.y - a.y, b.x - a.x) }
   type Group = { name: string; line: number; s: number; x: number; y: number; a: number; calls: [line: number, stop: number][] }
   const groups: Group[] = []
@@ -52,7 +52,11 @@ export function planPlatforms(files: LineFiles[], mine: number, ride: Ride, day:
 
     // a free spot beside the platform track, clear of all rails and of the traffic lights
     const near: [number, number][] = []
-    for (const r of rails) for (let i = 0; i < r.x.length; i++) if (Math.abs(r.x[i] - g.x) < 60 && Math.abs(r.y[i] - g.y) < 60) near.push([r.x[i], r.y[i]])
+    for (const r of rails) for (let i = 0; i < r.x.length; i++) {
+      const d = Math.max(Math.abs(r.x[i] - g.x), Math.abs(r.y[i] - g.y))
+      if (d < 60) near.push([r.x[i], r.y[i]])
+      else i += Math.max(0, Math.floor(d - 60) - 1)       // points are 1 m apart: none nearer until there
+    }
     const spot = (along: number[], half: number, side: 1 | -1): Place | null => {
       for (const off of [3.7, 4.2, 3.3, 4.8, 5.5, 3]) for (const d of along) {
         const p = tracks[g.line].point(g.s + d), a = heading(tracks[g.line], g.s + d), x = p.x + Math.sin(a) * off * side, y = p.y - Math.cos(a) * off * side

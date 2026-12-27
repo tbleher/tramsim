@@ -39,10 +39,13 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - No parapet where another deck runs alongside.
   - Tram in an underpass (`tunnel=yes`): DGM1 shows the embankment on top, so it is dug out and gets a lid.
   - Other buildings across the track are opened up to a clear height.
+  - A solid bridge without lower corners near the track would keep blocking it: `thin()` builds a slab from its roof.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  57 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+  73 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+- In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
+  A build must give the same files each time; compare checksums after changes for speed. It takes about 15 minutes without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -54,7 +57,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Street name signs (`street_signs()`, `web/src/streetsigns.ts`): names and crossings are from OSM, the positions are
   guessed: a free corner next to the kerbs, for crossings within 60 m of a line. They sit in the chunk header (`signs`);
   the client draws each chunk's names on one texture and keeps it only within about 200 m.
-- Shop names (`shops()`, `facades()`, `shop_signs()`; drawn by `web/src/shopsigns.ts`): from OSM, as boards on the
+- Shop names (`shops()`, `nearby()`, `shop_signs()`; drawn by `web/src/shopsigns.ts`): from OSM, as boards on the
   nearest free facade of the LoD2 buildings within 70 m of a line, in the chunk header (`shops`). Offices, surgeries and
   shops below ground are left out. They are always shown, on the user's wish.
   Letters come from `signfont.json`; names with others are left out (add them in `tools/make_font.py`).
@@ -108,7 +111,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses: lines 50 to 64 and 100, 33 city lines, X36 and 9 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
+- Buses: lines 50 to 64 and 100, 47 city lines, X36 and 11 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
@@ -205,6 +208,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: Bus lines 135 and 158 with a very small bus (113 rides in all, 3480 chunks, 120 MB; not published yet).
 - 2026-12-27: 17 more bus lines: 134, 136, 140, 143, 154, 160 to 162, 165, 166, 169, 180, 182, 187, 197, X36 and N40 (146 rides in all,
   3894 chunks, 130 MB; not published yet).
+- 2026-12-27: 16 more: 139, 141, 145, 149, 164, 170, 171, 173, 175, 181, 188, 189, 191, 199, N71 and N75 (180 rides in all, 4554 chunks,
+  146 MB; not published yet). Planning the traffic and the build of lights and names are much faster.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

@@ -8,7 +8,7 @@ The result is a folder of static files. The web server runs no program of ours.
 ## Run it
 
     python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-    .venv/bin/python tools/build_data.py        # all 13 day and 4 night lines and 57 bus lines; downloads about 5 GB the first time
+    .venv/bin/python tools/build_data.py        # all 13 day and 4 night lines and 73 bus lines; downloads about 5 GB the first time
     cd web && npm install && npm run dev
 
 `npm test` checks the motion and the built data.
