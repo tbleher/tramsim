@@ -408,7 +408,10 @@ function chooseLine(name: string) {
   refresh = []
   for (const b of $('lines').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name))
   const directions = new Map<string, number[]>()
-  index.lines.forEach((l, i) => { if (l.line === name) directions.set(l.from + l.to, [...directions.get(l.from + l.to) ?? [], i]) })
+  index.lines.forEach((l, i) => {
+    const way = l.file.replace('b.json', '.json')          // a variant belongs to its direction; the ends do not tell, for rings
+    if (l.line === name) directions.set(way, [...directions.get(way) ?? [], i])
+  })
   $('rides').replaceChildren(...[...directions.values()].map(rideCard))
 }
 /** One direction: where to get on, and which departure. Several rides are variants; the first has all stops, the others leave some out. */
@@ -416,7 +419,7 @@ function rideCard(rides: number[]) {
   const l = index.lines[rides[0]], stopsOf = rides.map(i => sameStops(l.stops, index.lines[i].stops))
   const b = document.createElement('button'), text = document.createElement('span'), m = document.createElement('span'), s = document.createElement('small')
   b.className = 'ride'
-  text.textContent = l.from === l.to ? 'Ringfahrt' : `Richtung ${l.headsign}`
+  text.textContent = l.from === l.to ? `Ringfahrt über ${l.stops[1]}` : `Richtung ${l.headsign}`
   s.textContent = `ab ${l.from}`
   text.append(s)
   m.textContent = `Fahrzeit ${l.minutes} Min.`

@@ -47,11 +47,11 @@ GRID = 2.5           # terrain grid spacing in m
 Q = 64               # position units per metre in chunk files (int16)
 DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
-BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 "                  # see "bus lanes" below
-             "101 130 132 133 142 144 150 151 153 155 163 167 168 177 178 198 135 158 N41 N43 N44 N45 N72 N76 N77 N78").split()
+BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 140 142 143 144 150 151 153 154 155 "      # see "bus lanes" below
+             "158 160 161 162 163 165 166 167 168 169 177 178 180 182 187 197 198 X36 N40 N41 N43 N44 N45 N72 N76 N77 N78").split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
 # Lines 135 and 158 have very small buses with 12 seats, 8 m long.
-SOLO = {"144", "167", "178", "198", *(l for l in BUS_LINES if l.startswith("N"))}
+SOLO = {"134", "136", "140", "144", "165", "167", "178", "182", "187", "198", *(l for l in BUS_LINES if l.startswith("N"))}
 MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
 ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}}
@@ -828,6 +828,8 @@ def number(t, key):
 
 def lanes_of(t):
     """(lanes in all, their width, those along the way, those against it)"""
+    if "highway" not in t:                                   # a tram track that buses use too
+        t = {"highway": "busway", "oneway": "yes"}
     w = road_width(t) or 3.5
     one = t.get("oneway") in ("yes", "-1") or t.get("junction") == "roundabout"
     if t.get("highway") in ("service", "busway") and not one:
@@ -876,6 +878,18 @@ def bus_path(trip, line, variant=False):
                         break
                     best = min(best, (0.0, r), key=lambda t: t[0])
                     log(f"  the MVG shape makes a detour, using the OSM route of {l.length:.0f} instead of {shape.length:.0f} m")
+        if best[0] > 1e8 and fast and not variant:       # OSM does not know the line either: take the way of another line there
+            i, j = max(0, fast[0] - 1), min(len(at) - 1, fast[-1] + 2)
+            ways = []
+            for r in elements:
+                if r["type"] == "relation" and (l := stitch(r)) is not None:
+                    a, b = (l.project(Point(trip["stops"][k]["xy"])) for k in (i, j))
+                    if a < b and all(substring(l, a, b).distance(Point(p["xy"])) < 30 for p in trip["stops"][i:j + 1]):
+                        ways.append((b - a, r["tags"]["ref"], substring(l, a, b)))
+            if ways:
+                length, ref, piece = min(ways, key=lambda w: w[0])
+                log(f"  the MVG shape makes a detour from {trip['stops'][i]['name']} to {trip['stops'][j]['name']}: {at[j] - at[i]:.0f} m, {length:.0f} m by the way of line {ref}")
+                shape = LineString([*substring(shape, 0, at[i]).coords, *piece.coords, *substring(shape, at[j], shape.length).coords])
     legs = []                                                # (points, tags, along the way)
     if best[0] < 5:
         parts = [m for m in best[1]["members"] if m["type"] == "way" and not m["role"] and m.get("geometry")]

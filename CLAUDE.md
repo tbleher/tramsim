@@ -42,7 +42,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  40 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+  57 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
@@ -108,7 +108,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.
   Where a ride ends exactly where the next one starts there is no `turn`. Other trams wait there for their next trip
   (`since` in `traffic.ts`); the timetable has no `block_id`, so who takes which trip is guessed (`follows()`).
-- Buses: lines 50 to 64 and 100, 18 city lines and 8 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
+- Buses: lines 50 to 64 and 100, 33 city lines, X36 and 9 night lines (`BUS_LINES`; `bus: true` in `index.json` and `line_*.json`).
   - `bus_path()` guesses the lane from OSM's road middle and lane counts: the rightmost lane, the leftmost of the own direction
     before a left turn, shifted smoothly; `drivable()` widens bends to 9.5 m radius where there is room. `along()` finds the
     stops on routes that pass a place twice (Odeonsplatz).
@@ -128,11 +128,11 @@ parts if no data was built. After changes to rendering, also look at screenshots
     kinds `kerb`, `dashes`, `marking`).
   - `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
     whose places are exchanged in the MVG data. `with_ends()` adds what the MVG shape lacks at its ends, from OSM; a shape that
-    turns back on itself is replaced by the OSM route.
+    turns back on itself is replaced by the OSM route, or, if none fits as a whole, only the detour by the way of any line there (N40).
   - Length of the buses, told by the user (2026-12-27): lines that come at least every 10 minutes at best have long buses, those with 20
     minutes or more at best the shorter ones. Exceptions: 135 and 158 have very short buses with only 12 seats (`MINI`, `mini: true`; 8 m
     is a guess). They may turn more tightly (`MINI_RADIUS`), as in the small loop at Campingplatz Thalkirchen.
-  - N43, N44 (Ostbahnhof) and 158 (Amalienburgstraße) are rings, with one direction only.
+  - N43, N44 (Ostbahnhof) and 158 (Amalienburgstraße) and 169 (Moosach) are rings, with one direction only; 197 is one with two.
   - `web/src/bus.ts`: 18 m articulated bus and 12 m bus (`solo: true` in the data, `SOLO` in `build_data.py`), general types in code, no emblem. `web/src/trail.ts`: only the front axle follows
     the lane, the others are pulled; a pure function of the distance. `Vehicle` in `tram.ts` is what tram and bus share.
   - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
@@ -203,6 +203,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   3405 chunks, 117 MB).
 - 2026-12-27: Small map and the 24 bus lines published.
 - 2026-12-27: Bus lines 135 and 158 with a very small bus (113 rides in all, 3480 chunks, 120 MB; not published yet).
+- 2026-12-27: 17 more bus lines: 134, 136, 140, 143, 154, 160 to 162, 165, 166, 169, 180, 182, 187, 197, X36 and N40 (146 rides in all,
+  3894 chunks, 130 MB; not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 
