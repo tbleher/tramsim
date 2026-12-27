@@ -7,6 +7,7 @@ export const WHEELBASE = 5.3        // front to middle axle
 export const HITCH = 1.6            // middle axle to the joint behind it
 export const DRAWBAR = 5.1          // joint to rear axle
 export const SOLO_BASE = 5.9        // front to rear axle of the 12 m bus, which has no joint
+export const MINI_BASE = 3.6        // the same of the 8 m bus
 const STEP = .25, BEFORE = 40, AFTER = 20
 
 export class Trail {

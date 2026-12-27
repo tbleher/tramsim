@@ -4,7 +4,7 @@ export interface Index {
   version: string
   origin: [east: number, north: number]     // UTM 32 position of the local zero point
   chunk: number; grid: number; q: number; kinds: string[]
-  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; bus?: boolean; solo?: boolean }[]
+  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; bus?: boolean; solo?: boolean; mini?: boolean }[]
   chunks: [number, number, number][]
 }
 /** Post with name plates; metres from the corner and the base of the chunk, street direction in degrees from east. */

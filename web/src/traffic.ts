@@ -5,8 +5,12 @@
 import { Ride, Track, type LineData } from './ride.ts'
 import { lastStop, tripOf, tripsAround, withTrip, type Timetable } from './timetable.ts'
 
-export const TRAM_LENGTH = 33.4, BUS_LENGTH = 18.1, SOLO_LENGTH = 12
-export const lengthOf = (data: { bus?: boolean; solo?: boolean }) => data.solo ? SOLO_LENGTH : data.bus ? BUS_LENGTH : TRAM_LENGTH
+export const TRAM_LENGTH = 33.4, BUS_LENGTH = 18.1, SOLO_LENGTH = 12, MINI_LENGTH = 8
+export type Size = 'tram' | 'bus' | 'solo' | 'mini'
+type Sized = { bus?: boolean; solo?: boolean; mini?: boolean }
+const LENGTHS: Record<Size, number> = { tram: TRAM_LENGTH, bus: BUS_LENGTH, solo: SOLO_LENGTH, mini: MINI_LENGTH }
+export const sizeOf = (data: Sized): Size => data.mini ? 'mini' : data.solo ? 'solo' : data.bus ? 'bus' : 'tram'
+export const lengthOf = (data: Sized | Size) => LENGTHS[typeof data === 'string' ? data : sizeOf(data)]
 export const SIGHT = 650            // m; the haze hides everything further away
 const TICK = 2                      // s between the moments that are compared
 const GAP = 5                       // m kept free before and behind a tram
@@ -39,17 +43,16 @@ export function whereabouts(run: Run, start: number, clock: number, since = star
 
 /** Points along the middle of a vehicle, as offsets from its centre. */
 const body = (length: number) => Array.from({ length: Math.ceil((length + 2 * GAP) / 2) + 1 }, (_, i) => i * 2 - (length + 2 * GAP) / 2)
-const TRAM = body(TRAM_LENGTH), BUS = body(BUS_LENGTH), SOLO = body(SOLO_LENGTH)
-const bodyOf = (r: Rail) => r.solo ? SOLO : r.bus ? BUS : TRAM
+const BODIES: Record<Size, number[]> = { tram: body(TRAM_LENGTH), bus: body(BUS_LENGTH), solo: body(SOLO_LENGTH), mini: body(MINI_LENGTH) }
 const REACH = TRAM_LENGTH + 2 * GAP + WIDE
 
 /** Track points at every metre, for speed. */
 class Rail {
   readonly x: Float64Array; readonly y: Float64Array
-  readonly bus: boolean; readonly solo: boolean
-  constructor(track: Track, { bus = false, solo = false }: { bus?: boolean; solo?: boolean } = {}) {
-    this.bus = bus
-    this.solo = solo
+  readonly bus: boolean; readonly size: Size
+  constructor(track: Track, data: Sized = {}) {
+    this.bus = !!data.bus
+    this.size = sizeOf(data)
     const n = Math.ceil(track.length) + 81
     this.x = new Float64Array(n); this.y = new Float64Array(n)
     for (let i = 0; i < n; i++) { const p = track.point(i - 40); this.x[i] = p.x; this.y[i] = p.y }
@@ -60,9 +63,9 @@ class Rail {
 export function touching(a: Rail, sa: number, b: Rail, sb: number): boolean {
   const ia = a.index(sa), ib = b.index(sb), width = a.bus || b.bus ? WIDE * WIDE : WIDTH * WIDTH
   if (Math.abs(a.x[ia] - b.x[ib]) > REACH || Math.abs(a.y[ia] - b.y[ib]) > REACH) return false
-  for (const u of bodyOf(a)) {
+  for (const u of BODIES[a.size]) {
     const i = a.index(sa + u), x = a.x[i], y = a.y[i]
-    for (const v of bodyOf(b)) {
+    for (const v of BODIES[b.size]) {
       const j = b.index(sb + v), dx = x - b.x[j], dy = y - b.y[j]
       if (dx * dx + dy * dy < width) return true
     }
@@ -94,6 +97,7 @@ export function planTraffic(files: LineFiles[], mine: number, ride: Ride, day: n
 
   const isOurs = (line: number, departure: number, profile: number) => line === mine && Math.abs(departure - ride.data.stops[0].dep) < 60
     && files[line].data.stops[files[line].table.first?.[profile] ?? 0].s === ride.data.stops[0].s
+  for (const [start, profile] of lists[mine]) if (isOurs(mine, start, profile)) runOf(mine, profile)      // the displays need our own delay too
   /** The ticks at which a tram can be seen, with its place. */
   const sightings = (run: Run, start: number) => {
     const list: [tick: number, s: number, distance: number][] = [], rail = rails[run.line], me = rails[mine]

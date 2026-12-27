@@ -48,10 +48,11 @@ Q = 64               # position units per metre in chunk files (int16)
 DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
 NIGHT_LINES = "N17 N19 N20 N27".split()
 BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 "                  # see "bus lanes" below
-             "101 130 132 133 142 144 150 151 153 155 163 167 168 177 178 198 N41 N43 N44 N45 N72 N76 N77 N78").split()
+             "101 130 132 133 142 144 150 151 153 155 163 167 168 177 178 198 135 158 N41 N43 N44 N45 N72 N76 N77 N78").split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
-# Lines 135 and 158, not built yet, have very small buses with 12 seats.
+# Lines 135 and 158 have very small buses with 12 seats, 8 m long.
 SOLO = {"144", "167", "178", "198", *(l for l in BUS_LINES if l.startswith("N"))}
+MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
 ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}}
 SWAPPED = [("de:09162:226:31:71", "de:09162:227:32:72")]     # Kemnatenstraße and Hirschgartenallee northbound: MVG has each at the other's place
@@ -148,7 +149,7 @@ def load_gtfs(lines):
     z = zipfile.ZipFile(download(GTFS_URL, RAW / "gtfs/mvg.zip"))
     rows = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
     routes = {r["route_id"]: r for r in rows("routes.txt")
-              if r["route_type"] in (("700",) if r["route_short_name"] in BUS_LINES else ("0", "900")) and r["route_short_name"] in lines}
+              if r["route_type"] in (("700", "702") if r["route_short_name"] in BUS_LINES else ("0", "900")) and r["route_short_name"] in lines}
     missing = set(lines) - {r["route_short_name"] for r in routes.values()}
     if missing:
         sys.exit(f"No such line in the MVG timetable: {', '.join(sorted(missing))}")
@@ -812,7 +813,9 @@ def sort_osm(elements, dug=()):
 
 BUS_FRONT = 9.0      # from the middle to the front of the bus (BUS_LENGTH / 2 in web/src/traffic.ts), m
 SOLO_FRONT = 6.0
+MINI_FRONT = 4.0
 BUS_RADIUS = 9.5     # tightest bend, m
+MINI_RADIUS = 6.5
 LANE = 3.5           # widest lane, m; what is left of a wider road is taken for parked cars
 
 
@@ -919,7 +922,7 @@ def bus_path(trip, line, variant=False):
             want[before] = way[before, 1]
     offset = gauss(want, 7)
     xy = mid[:, :2] + np.column_stack([mid[:, 3], -mid[:, 2]]) * offset[:, None]
-    xy = drivable(xy)
+    xy = drivable(xy, MINI_RADIUS if line in MINI else BUS_RADIUS)
     full = LineString(xy)
     k = int(full.length // TRACK_STEP)
     xy = np.array([full.interpolate(i * TRACK_STEP).coords[0] for i in range(k + 1)])
@@ -1028,7 +1031,7 @@ def curvature(xy, k):
     return out
 
 
-def drivable(xy):
+def drivable(xy, radius=BUS_RADIUS):
     """Take out the loops an inner lane makes at corners, then widen bends until a bus gets round."""
     a, d = xy[:-1], np.diff(xy, axis=0)
     jump = np.zeros(len(xy), int)                            # piece i crosses the piece this many further on
@@ -1047,7 +1050,7 @@ def drivable(xy):
     xy = np.array([line.interpolate(d).coords[0] for d in np.arange(0, line.length, 1)])
     start = xy.copy()
     for _ in range(1500):
-        tight = curvature(xy, 3) > 1 / BUS_RADIUS
+        tight = curvature(xy, 3) > 1 / radius
         tight &= np.hypot(*(xy - start).T) < 6          # where there is no room, a tighter bend has to do
         if not tight.any():
             break
@@ -2173,7 +2176,7 @@ def main():
     everything = unary_union([rails_all, lanes])
     shapely.prepare(everything)
     lights = [tram_signals(p["xy"], p["s"] + [p["turn"]] * bool(p.get("turn")), nodes, cars, everything if p.get("bus") else rails_all,
-                           wall_tree, surface, covered, (SOLO_FRONT if l in SOLO else BUS_FRONT) if p.get("bus") else TRAM_FRONT) for l, _, _, p in paths]
+                           wall_tree, surface, covered, (MINI_FRONT if l in MINI else SOLO_FRONT if l in SOLO else BUS_FRONT) if p.get("bus") else TRAM_FRONT) for l, _, _, p in paths]
     log(f"traffic lights: {sum(map(len, lights))} for trams, {sum(len(l['cars']) for r in lights for l in r)} for cars, counted per ride")
     posts = np.array([q[:2] for r in lights for l in r for q in (l["at"], *l["cars"])]).reshape(-1, 2)
     signs = collections.defaultdict(list)
@@ -2268,7 +2271,7 @@ def main():
         name = f"line_{line}_{d}.json"
         info = {"line": line, "color": trip["color"], "headsign": trip["headsign"], "file": name,
                 "from": p["stops"][0]["name"], "to": p["stops"][-1]["name"], "minutes": round((p["stops"][-1]["arr"] - first) / 60),
-                **({"bus": True} if p.get("bus") else {}), **({"solo": True} if line in SOLO else {}),
+                **({"bus": True} if p.get("bus") else {}), **({"solo": True} if line in SOLO else {"mini": True} if line in MINI else {}),
                 "stops": [s["name"] for s in p["stops"]],
                 "at": [[round(float(x - ox)), round(float(y - oy))] for x, y in (p["xy"][round(q / TRACK_STEP)] for q in p["s"][:len(p["stops"])])]}
         body = {**{k: v for k, v in info.items() if k != "at"}, "step": TRACK_STEP,

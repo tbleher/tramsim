@@ -14,7 +14,7 @@ import { Tram, type Vehicle } from './tram.ts'
 import { walkTime, type Journey, type Leg } from './journeys.ts'
 import { metres, Planner } from './planner.ts'
 import { Minimap, type Part } from './minimap.ts'
-import { lengthOf } from './traffic.ts'
+import { lengthOf, sizeOf, type Size } from './traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './timetable.ts'
 import { AHEAD, World } from './world.ts'
 
@@ -35,7 +35,8 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
-let bus: Bus | undefined, solo: Bus | undefined, vehicle: Vehicle = tram        // the bus is built for the first ride with one
+const buses: Partial<Record<Size, Bus>> = {}
+let vehicle: Vehicle = tram        // a bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
 const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
 let season = seasonOf(natural)
@@ -110,7 +111,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
-    const next = data.solo ? solo ??= new Bus(true) : data.bus ? bus ??= new Bus() : tram
+    const next = data.bus ? buses[sizeOf(data)] ??= new Bus(sizeOf(data)) : tram
     if (next !== vehicle) {
       vehicle = next
       scene.add(vehicle.root)

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Sharpness } from '../src/sharpness.ts'
 import { nextAt, planPlatforms } from '../src/departures.ts'
-import { BUS_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
+import { BUS_LENGTH, MINI_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
 import { arrival, departure, destination, isHoliday, lastStop, munichNow, nightOf, sameStops, serves, tripOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
 import { gunzipSync } from 'node:zlib'
 import { parseChunk } from '../src/format.ts'
@@ -12,7 +12,7 @@ import { lightAt, sunAt, windowsAt } from '../src/daylight.ts'
 import { LightPlan, type CarState } from '../src/lights.ts'
 import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/seasons.ts'
 import { Ride, Track, type LineData } from '../src/ride.ts'
-import { DRAWBAR, HITCH, NOSE, SOLO_BASE, Trail, WHEELBASE } from '../src/trail.ts'
+import { DRAWBAR, HITCH, MINI_BASE, NOSE, SOLO_BASE, Trail, WHEELBASE } from '../src/trail.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
 function bend(gap: number): LineData {
@@ -74,15 +74,17 @@ test('the rear of a bus cuts the corner and comes back into line', () => {
   assert.ok(Math.abs(end.rear.x - 325) < .05)
 })
 
-test('the short bus has its rear axle behind the front one and swings out less', () => {
-  const track = new Track(bend(60).path), trail = new Trail(track, SOLO_BASE)
-  let cut = 0
-  for (let s = 20; s < track.length - 20; s += 1) {
-    const { front, middle } = trail.axles(s, SOLO_LENGTH)
-    assert.ok(Math.abs(Math.hypot(front.x - middle.x, front.y - middle.y) - SOLO_BASE) < .02)
-    if (middle.x > 300 && middle.y < 25) cut = Math.max(cut, 25 - Math.hypot(middle.x - 300, middle.y - 25))
+test('the shorter buses have their rear axle behind the front one and swing out less', () => {
+  for (const [base, length, least] of [[SOLO_BASE, SOLO_LENGTH, .3], [MINI_BASE, MINI_LENGTH, .1]]) {
+    const track = new Track(bend(60).path), trail = new Trail(track, base)
+    let cut = 0
+    for (let s = 20; s < track.length - 20; s += 1) {
+      const { front, middle } = trail.axles(s, length)
+      assert.ok(Math.abs(Math.hypot(front.x - middle.x, front.y - middle.y) - base) < .02)
+      if (middle.x > 300 && middle.y < 25) cut = Math.max(cut, 25 - Math.hypot(middle.x - 300, middle.y - 25))
+    }
+    assert.ok(cut > least && cut < 1.2, `${cut} m`)
   }
-  assert.ok(cut > .3 && cut < 1.2, `${cut} m`)
 })
 
 test('map positions convert to latitude and longitude', () => {
@@ -188,7 +190,7 @@ test('built lines run to time and stay on the ground', { skip: real }, () => {
     const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')))
     check(r)
     const late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
-    assert.ok(Math.max(...late) < (l.bus && l.line.startsWith('N') ? 160 : 60), `${l.file}: late by ${late.map(Math.round)}`)
+    assert.ok(Math.max(...late) < (l.bus && l.line.startsWith('N') ? 160 : l.line === '135' ? 80 : 60), `${l.file}: late by ${late.map(Math.round)}`)
     for (let s = 5; s < r.length - 5; s += 5) {
       const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
       assert.ok(Math.abs(slope) < .09, `${l.file}: slope ${slope} at ${s}`)
@@ -234,16 +236,16 @@ test('every departure of the week can be driven', { skip: real }, () => {
         if (seen.has(t.times)) continue               // same running times, other hour
         seen.add(t.times)
         const r = new Ride(withTrip(data, t)), late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
-        // the timetable is too tight for some buses: 1.9 km in 90 s on line 150, and night buses with 30 s from stop to stop
-        const most = l.bus && night ? 160 : l.line === '150' ? 100 : 90
+        // the timetable is too tight for some buses: 1.9 km in 90 s on line 150, 560 m in 30 s on line 135, and night buses with 30 s from stop to stop
+        const most = l.bus && night ? 160 : l.line === '135' ? 140 : l.line === '150' ? 100 : 90
         assert.ok(Math.max(...late) < most, `${l.file}: late by ${Math.max(...late)} s`)
       }
     }
   }
-  // at weekends nearly all buses of line 163 leave the built route; some buses only run from Monday to Friday, some night buses only in the nights to Saturday and Sunday
-  const workdays = ['133', '150', '151', '167'], weekend = ['N76', 'N77', 'N78']
+  // line 158 does not run on Sundays; at weekends nearly all buses of line 163 leave the built route; some buses only run from Monday to Friday, some night buses only in the nights to Saturday and Sunday
+  const workdays = ['133', '150', '151', '167'], noSunday = ['158'], weekend = ['N76', 'N77', 'N78']
   for (const [way, sums] of daily) {
-    const line = way.match(/^N?\d+/)![0], runs = sums.map((_, d) => weekend.includes(line) ? d === 4 || d === 5 : workdays.includes(line) ? d < 5 : true)
+    const line = way.match(/^N?\d+/)![0], runs = sums.map((_, d) => weekend.includes(line) ? d === 4 || d === 5 : workdays.includes(line) ? d < 5 : noSunday.includes(line) ? d < 6 : true)
     sums.forEach((n, d) => assert.ok(runs[d] ? n > (line.startsWith('N') ? 2 : line === '163' && d > 4 ? 0 : 10) : n === 0, `${way}: trips per day ${sums}`))
   }
 })
@@ -335,7 +337,7 @@ test('other trams keep clear of ours and the lights know them', { skip: real }, 
   let trams = 0, dropped = 0
   for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7],
     [ofBus('100', 0), 17, 0], [ofBus('100', 1), 8, 4], [ofBus('54', 0), 12, 6], [ofBus('53', 0), 8, 1], [ofBus('62', 1), 17, 2], [ofBus('51', 1), 7.5, 3],
-    [ofBus('163', 0), 16, 1], [ofBus('168', 1), 12, 5], [ofBus('N43', 0), 26, 4]]) {
+    [ofBus('163', 0), 16, 1], [ofBus('168', 1), 12, 5], [ofBus('N43', 0), 26, 4], [ofBus('135', 0), 12, 0], [ofBus('158', 0), 8, 1]]) {
     const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
     const r = new Ride(withTrip(files[mine].data, trip)), len = lengthOf(r.data), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
     trams += plan.trams.length; dropped += plan.dropped

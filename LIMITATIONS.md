@@ -31,14 +31,14 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
-- **Only 38 of the about 95 bus lines** are on the road: lines 50 to 64, 100, 16 city lines and 8 night lines, mostly inside the area
+- **Only 40 of the about 95 bus lines** are on the road: lines 50 to 64, 100, 18 city lines and 8 night lines, mostly inside the area
   the trams already cover.
 - **Each line has one length of bus**: 18 m where buses come every 10 minutes at busy times, 12 m where they come every 20 minutes
-  at best (144, 167, 178, 198 and the night buses).
+  at best (144, 167, 178, 198 and the night buses), 8 m on lines 135 and 158.
 - **Line 163 is only built between Allach and Dessauerstraße**; its trips to Krautheimstraße are cut short or missing,
   so that from Dessauerstraße only one or two are left on a Saturday or Sunday.
 - **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
-- **Night buses run up to two and a half minutes late** where their timetable is too tight, line 150 up to one and a half.
+- **Night buses run up to two and a half minutes late** where their timetable is too tight, line 135 up to two, line 150 up to one and a half.
 - **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 151, 163, 167 and N41.
 - **Each ride loads the timetables of all lines** for the other vehicles, about 2.6 MB (0.9 MB without buses).
 - **A bus always has green**, also where a tram crosses at the same moment.

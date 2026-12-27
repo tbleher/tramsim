@@ -7,7 +7,7 @@ import type { Index } from './format.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track } from './ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
-import { SIGHT, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
+import { SIGHT, sizeOf, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
@@ -74,7 +74,7 @@ export class OtherTrams {
     const { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
     let n = 0
-    const buses = [0, 0, 0]              // front and rear sections, short buses
+    const buses = [0, 0, 0, 0]           // front and rear sections, short and very small buses
     trams.forEach((o, i) => {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
@@ -84,9 +84,9 @@ export class OtherTrams {
         if (shown) { shown.used = -1; shown.tram.root.visible = false }
         if (d > SIGHT) return
         if (this.index.lines[run.line].bus) {
-          const solo = this.index.lines[run.line].solo, spots = solo ? this.one : this.spots, first = solo ? 2 : 0
+          const size = sizeOf(this.index.lines[run.line]), spots = size === 'bus' ? this.spots : this.one, first = { tram: 0, bus: 0, solo: 2, mini: 3 }[size]
           if (buses[first] === BUSES) return
-          placeSections(spots, track, at)
+          placeSections(spots, track, at, size)
           spots.forEach((spot, i) => {
             const k = first + i
             spot.updateMatrix()
@@ -114,10 +114,10 @@ export class OtherTrams {
 
   /** A detailed tram that is free, best one with the right signs already. */
   private fetch(i: number, run: Run) {
-    const { line, bus, solo } = this.index.lines[run.line], kind = solo ? 'solo' : bus ? 'bus' : 'tram', sign = `${line} ${run.headsign}`, free = this.pool.filter(p => p.used < 0 && p.kind === kind)
+    const l = this.index.lines[run.line], { line } = l, kind = sizeOf(l), sign = `${line} ${run.headsign}`, free = this.pool.filter(p => p.used < 0 && p.kind === kind)
     let p = free.find(p => p.sign === sign) ?? (this.pool.length >= 6 ? free[0] : undefined)
     if (!p) {
-      this.pool.push(p = { tram: bus ? new Bus(solo) : new Tram(), kind, sign: '', used: -1 })
+      this.pool.push(p = { tram: l.bus ? new Bus(kind) : new Tram(), kind, sign: '', used: -1 })
       this.root.add(p.tram.root)
     }
     if (p.sign !== sign) p.tram.setLine(line, run.headsign)
