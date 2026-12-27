@@ -1,4 +1,5 @@
 // Plans the other trams and the departure displays away from the main thread. Loads only the lines near the ride, each once.
+import type { TrafficLight } from './lights.ts'
 import { Ride, type LineData } from './ride.ts'
 import { planPlatforms, renumber, type Platform } from './departures.ts'
 import { withTrip, type Timetable, type Trip } from './timetable.ts'
@@ -6,7 +7,8 @@ import { planTraffic, type LineFiles, type Stand, type Traffic } from './traffic
 
 /** near: indices of the lines to plan with, files: their addresses, in the same order. */
 export interface Order { id: number; near: number[]; files: [line: string, times: string][]; mine: number; trip?: Trip; day: number; stand?: Stand }
-export interface Plan { id: number; traffic?: Traffic; platforms?: Platform[]; paths?: [line: number, path: number[]][]; error?: string }
+export interface Way { line: number; path: number[]; stops: number[]; lights: TrafficLight[] }
+export interface Plan { id: number; traffic?: Traffic; platforms?: Platform[]; paths?: Way[]; error?: string }
 
 const loaded = new Map<number, Promise<LineFiles>>()
 const get = async <T>(url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<T> }
@@ -24,7 +26,7 @@ self.onmessage = async (e: MessageEvent<Order>) => {
     const all = await Promise.all(near.map((line, i) => load(line, files[i]))), me = near.indexOf(mine), data = all[me].data
     const ride = new Ride(trip ? withTrip(data, trip) : data), traffic = planTraffic(all, me, ride, day, stand), platforms = planPlatforms(all, me, ride, day, traffic)
     renumber(near, traffic, platforms)
-    postMessage({ id, traffic, platforms, paths: all.map((f, i) => [near[i], f.data.path]) } satisfies Plan)
+    postMessage({ id, traffic, platforms, paths: all.map(({ data }, i) => ({ line: near[i], path: data.path, stops: data.stops.map(s => s.s), lights: data.lights ?? [] })) } satisfies Plan)
   } catch (err) {
     postMessage({ id, error: String(err) } satisfies Plan)
   }

@@ -146,9 +146,16 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - N43, N44 (Ostbahnhof) and 158 (Amalienburgstraße) and 169 (Moosach) are rings, with one direction only; 197 is one with two.
   - `web/src/bus.ts`: 18 m articulated bus and 12 m bus (`solo: true` in the data, `SOLO` in `build_data.py`), general types in code, no emblem. `web/src/trail.ts`: only the front axle follows
     the lane, the others are pulled; a pure function of the distance. `Vehicle` in `tram.ts` is what tram and bus share.
+  - `web/src/bellows.ts`: the joints of bus and tram are one skin, stretched anew between the two sections in every frame; the buses' joint
+    bends up to 35 degrees in usual turns, about 70 in the tightest.
+  - Never let two surfaces of different colour lie in the same plane, they flicker. The wheels stand in housings (`housing()`), each
+    front wheel turns about its own axis.
   - The bus uses the traffic lights for cars, which follow it like they follow a tram. There are no loops.
   - Other buses are planned together with the trams (`traffic.ts`: `Rail.bus` sets length and width) and seen from both;
     `others.ts` draws them, simple ones beyond 110 m. Displays list them.
+- Indicators (`web/src/indicators.ts`, pure; lamps in `blinkers.ts`): tight, long bends of the path count as turns, and slight ones where a
+  traffic light has a `turn`. Checked against the lights of all lines: about 9 in 10 agree, most others are real turns beside the light.
+  Buses also signal before a stop and when they leave it. They blink by real time, not faster when the ride is played faster.
 - Connections from stop to stop (`web/src/journeys.ts`, pure; `planner.ts` is the form "Verbindung" on the start page).
   - RAPTOR search in the browser over all timetables (39 kB compressed), at most four vehicles, 20 to 140 ms. Positions of the stops
     are in `index.json` (`at`). Walks: up to 300 m as the crow flies, 450 m between platforms of the same name; 60 s to change.
@@ -170,6 +177,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
   Larger and brighter than the real ones on purpose, and without the MVG logo.
+- The long test of the other trams (`web/test/others.ts`) is shared out among `others1.test.ts` to `others4.test.ts`, which run at the same time;
+  all tests take under two minutes. In loops over many points call `assert` only with a finished answer: its message is built every time.
 - Test files run with Node's type stripping: no parameter properties in modules that tests import.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
 - The code is MIT licensed (`LICENSE`); `web/src/signfont.json` (SIL OFL) and the city data are not covered by it.
@@ -228,6 +237,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap; small map on at first.
 - 2026-12-27: Lines on the start page in groups, with a search by number; published together with the changes before.
 - 2026-12-27: Tile on the landing page.
+- 2026-12-27: Closed joints of bus and tram, wheel housings, no flickering floor, and indicators (not published yet).
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 

@@ -4,10 +4,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Bus, placeSections, simpleBus } from './bus.ts'
 import type { Platform } from './departures.ts'
 import type { Index } from './format.ts'
+import { Indicators, lit, SOON } from './indicators.ts'
 import { cabin, HALF_LENGTH } from './ptype.ts'
 import { Track } from './ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from './tram.ts'
-import { linesNear, SIGHT, sizeOf, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
+import { lengthOf, linesNear, SIGHT, sizeOf, whereabouts, type Run, type Stand, type Traffic } from './traffic.ts'
 import type { Order, Plan } from './traffic-worker.ts'
 import type { Trip } from './timetable.ts'
 
@@ -22,6 +23,7 @@ export class OtherTrams {
   ready = true                        // nothing is being planned
   private worker = new Worker(new URL('./traffic-worker.ts', import.meta.url), { type: 'module' })
   private tracks: Track[] = []
+  private indicators: Indicators[] = []
   private order = 0
   private pool: { tram: Vehicle; kind: string; sign: string; used: number }[] = []      // used: index of the tram shown, or -1
   private far: THREE.InstancedMesh
@@ -45,7 +47,10 @@ export class OtherTrams {
       if (id !== this.order) return                    // the passenger has changed trams meanwhile
       this.ready = true
       if (!traffic) return console.warn('no other trams:', error)
-      for (const [line, path] of paths!) this.tracks[line] ??= new Track(path)
+      for (const { line, path, stops, lights } of paths!) if (!this.tracks[line]) {
+        const l = this.index.lines[line], track = this.tracks[line] = new Track(path)
+        this.indicators[line] = new Indicators(track, lengthOf(l), l.bus ? stops : [], lights)
+      }
       this.traffic = traffic
       this.onPlan?.(traffic, platforms!)
     }
@@ -69,8 +74,8 @@ export class OtherTrams {
     for (const p of this.pool) { p.used = -1; p.tram.root.visible = false }
   }
 
-  /** clock: seconds after midnight; here: where the passenger is. */
-  update(clock: number, here: { x: number; y: number }) {
+  /** clock: seconds after midnight; here: where the passenger is; beat: seconds for the indicators. */
+  update(clock: number, here: { x: number; y: number }, beat = clock) {
     if (!this.traffic) return
     const { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
@@ -80,7 +85,11 @@ export class OtherTrams {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
       const d = p ? Math.hypot(p.x - here.x, p.y - here.y) : Infinity
-      if (d < (shown ? FAR : CLOSE)) (shown ?? this.fetch(i, run)).tram.place(track, at)
+      if (d < (shown ? FAR : CLOSE)) {
+        const { tram } = shown ?? this.fetch(i, run)
+        tram.place(track, at)
+        tram.signal(lit(beat + i * .23) ? this.indicators[run.line].at(at, whereabouts(run, o.start, clock + SOON, o.since)) : 0)
+      }
       else {
         if (shown) { shown.used = -1; shown.tram.root.visible = false }
         if (d > SIGHT) return

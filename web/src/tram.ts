@@ -1,7 +1,10 @@
 // The train: motor car and trailer, two halves each, placed on the track.
 import * as THREE from 'three'
+import type { Bellows } from './bellows.ts'
+import { switches } from './blinkers.ts'
 import { driverGeometry } from './driver.ts'
-import { buildBogie, buildHalf, buildSigns, HALF_LENGTH, saloonBehindCab, type HalfSpec } from './ptype.ts'
+import type { Side } from './indicators.ts'
+import { buildBellows, buildBogie, buildHalf, buildSigns, HALF_LENGTH, saloonBehindCab, type HalfSpec } from './ptype.ts'
 import { TRAM_LENGTH } from './traffic.ts'
 import type { Track } from './ride.ts'
 
@@ -28,6 +31,7 @@ export interface Vehicle {
   setLine(line: string, destination: string): void
   setDriver(n: number): void
   place(track: Track, s: number): void
+  signal(side: Side): void                              // indicators that are lit right now
 }
 
 export class Tram implements Vehicle {
@@ -39,6 +43,8 @@ export class Tram implements Vehicle {
   readonly root = new THREE.Group()
   readonly sections: THREE.Group[] = []
   readonly driver = new THREE.Mesh(driverGeometry(0), saloonBehindCab)
+  readonly signal: Vehicle['signal']
+  private bellows: Bellows[] = [buildBellows(), buildBellows()]
   private bogies: THREE.Group[] = []
   private signs: THREE.Group[] = []
 
@@ -50,6 +56,8 @@ export class Tram implements Vehicle {
     }
     this.driver.castShadow = this.driver.receiveShadow = true
     this.sections[0].add(this.driver)
+    this.bellows.forEach((b, i) => this.sections[2 * i].add(...b.meshes))
+    this.signal = switches(this.sections)
     this.root.add(...this.sections, ...this.bogies)
   }
 
@@ -75,6 +83,7 @@ export class Tram implements Vehicle {
       put(this.sections[k], track, middle, PIVOT)
       put(this.bogies[k], track, middle, AXLE)
     })
+    this.bellows.forEach((b, i) => b.bend(this.sections[2 * i], this.sections[2 * i + 1]))
   }
 }
 

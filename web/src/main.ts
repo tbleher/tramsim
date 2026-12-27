@@ -5,6 +5,7 @@ import type { Index } from './format.ts'
 import { streetViewUrl } from './geo.ts'
 import { Ride, Track, type LineData, type State } from './ride.ts'
 import { TrafficLights } from './lightposts.ts'
+import { Indicators, lit, SOON } from './indicators.ts'
 import { OtherTrams } from './others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './seasons.ts'
 import { Sharpness } from './sharpness.ts'
@@ -56,6 +57,7 @@ let index: Index, world: World, others: OtherTrams, displays: Displays, map: Min
 let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
+let indicators: Indicators | null = null, beat = 0           // beat: seconds, not faster with the ride
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
 // A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
@@ -107,6 +109,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     signs = makeSigns(ride)
     if (lights) { scene.remove(lights.root); lights.dispose() }
     lights = new TrafficLights(ride)
+    indicators = new Indicators(ride, lengthOf(data), data.bus ? ride.data.stops.map(s => s.s) : [], data.lights)
     scene.add(signs, lights.root)
     air.setRide(ride)
     showRoute(ride)
@@ -333,8 +336,10 @@ function frame(now: number) {
       sharpness.settle()
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }
+    if (!paused) beat += dt
     vehicle.place(ride, st.s)
-    others.update(ride.start + t, here)
+    vehicle.signal(lit(beat) ? indicators!.at(st.s, ride.at(t + SOON).s) : 0)
+    others.update(ride.start + t, here, beat)
     displays.update(ride.start + t, here)
     lights?.update(t)
     placeCamera()

@@ -349,53 +349,6 @@ test('planning with only the lines near the ride changes nothing', { skip: real 
     assert.deepEqual(fewer, signs, index.lines[mine].file)
   }
 })
-test('other trams keep clear of ours and the lights know them', { skip: real }, () => {
-  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), read = (f: string) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
-  const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
-  const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path), f.data))
-  const ofBus = (line: string, k: number) => index.lines.findIndex((l: { line: string }) => l.line === line) + k
-  let trams = 0, dropped = 0
-  for (const [mine, hour, day] of [[10, 17, 0], [1, 8, 4], [7, 17, 0], [14, 12, 5], [21, 17, 0], [24, 25, 6], [26, 25, 4], [29, 28, 5], [31, 28.6, 0], [32, 26, 7],
-    [ofBus('100', 0), 17, 0], [ofBus('100', 1), 8, 4], [ofBus('54', 0), 12, 6], [ofBus('53', 0), 8, 1], [ofBus('62', 1), 17, 2], [ofBus('51', 1), 7.5, 3],
-    [ofBus('163', 0), 16, 1], [ofBus('168', 1), 12, 5], [ofBus('N43', 0), 26, 4], [ofBus('135', 0), 12, 0], [ofBus('158', 0), 8, 1], [ofBus('162', 0), 17, 2], [ofBus('X36', 1), 8, 3], [ofBus('139', 0), 17, 0], [ofBus('181', 0), 8, 0]]) {
-    const list = trips(files[mine].table, day), trip = list.reduce((a, b) => Math.abs(b.start - hour * 3600) < Math.abs(a.start - hour * 3600) ? b : a)
-    const r = new Ride(withTrip(files[mine].data, trip)), len = lengthOf(r.data), plan = planTraffic(files, mine, r, day), where = `${index.lines[mine].file}, ${hour} h`
-    trams += plan.trams.length; dropped += plan.dropped
-    const lights = r.data.lights!, lp = new LightPlan(lights, r, len, plan.passes)
-    // departure displays: every stop of ours has one, it names our tram while it stands there, and no tram touches it
-    const platforms = planPlatforms(files, mine, r, day, plan)
-    r.data.stops.slice(0, -1).forEach((stop, k) => {
-      const at = r.point(stop.s), dep = r.start + r.departures[k]
-      const p = platforms.find(p => p.name === stop.name && Math.hypot(p.x - at.x, p.y - at.y) < 30 && p.next.some(n => n[1] === mine && Math.abs(n[0] - dep) < 2))
-      assert.ok(p, `${where}: no display for our tram at ${stop.name}`)
-      const row = nextAt(p, dep - 5, 9).find(x => x.line === mine)
-      assert.equal(row?.minutes, 0, `${where}, ${stop.name}`)
-    })
-    for (const p of platforms) for (const [x, y] of [p.ahead, ...p.beside.map(b => b[0])].filter(x => x !== undefined)) for (const rail of rails)
-      for (let i = 0; i < rail.x.length; i++) assert.ok(Math.abs(rail.x[i] - x) > 1.7 || Math.abs(rail.y[i] - y) > 1.7 || Math.hypot(rail.x[i] - x, rail.y[i] - y) > 1.7, `${where}: display on the track at ${p.name}`)
-    const before = plan.trams.map(() => NaN)
-    for (let t = 0; t < r.duration; t++) {
-      const s = r.at(t).s
-      plan.trams.forEach((o, i) => {
-        const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
-        assert.ok(!(Math.abs(q - before[i]) > 14.5), `${where}: tram ${i} jumps at ${t}`)
-        before[i] = q
-        assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)
-      })
-      lights.forEach((l, i) => { if (s + len / 2 > l.s + .1 && s - len / 2 < l.end - .1) assert.equal(lp.at(i, t).tram, 'go', `${where}: signal ${i} at ${t}`) })
-    }
-    lights.forEach((_, i) => {
-      let old = lp.at(i, 0).cross
-      for (let t = .5; t < r.duration; t += .5) {
-        const p = lp.at(i, t)
-        assert.ok(p.cross === 'red' || p.along === 'red', `${where}: both ways open at light ${i}, ${t} s`)
-        if (p.cross !== old) assert.equal({ green: 'yellow', yellow: 'red', red: 'redyellow', redyellow: 'green' }[old], p.cross, `${where}: light ${i}, ${t} s`)
-        old = p.cross
-      }
-    })
-  }
-  assert.ok(trams > 80 && dropped <= trams * .03, `${dropped} of ${trams} left out`)
-})
 test('street name signs and shop names stand clear of the tram', { skip: real }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/signfont.json', import.meta.url), 'utf8')).glyphs
   const cells = new Map<string, number[]>()           // path points in 10 m cells

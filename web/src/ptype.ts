@@ -5,6 +5,8 @@
 // end points to -z, the bellows to +z, y = 0 is the top of the rails. Rear halves are turned round.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { Bellows } from './bellows.ts'
+import { ARROW, blinker, LENS, LIT } from './blinkers.ts'
 import { textGeometry } from './letters.ts'
 
 export const HALF_LENGTH = 16.7 / 2
@@ -270,14 +272,14 @@ export function buildHalf(spec: HalfSpec): THREE.Group {
     for (const z of [a - .06, b + .06]) room.rod(C.steel, .018, [doorSide * .82, FLOOR, z], [doorSide * .82, 2.9, z])
   }
 
-  endOfCar(spec, shell, skin, lamps)
+  const blinkers = endOfCar(spec, shell, skin, lamps)
   joint(skin, room)
   roofGear(spec, skin)
   interior(spec, doorSide, room, lamps, panes)
   if (spec.kind === 'front') cab(room, lamps)
 
   const g = new THREE.Group(), inner = new THREE.Group()
-  inner.add(skin.mesh(paint), room.mesh(spec.kind === 'front' ? saloonBehindCab : saloon), lamps.mesh(glow, false), panes.mesh(glass, false))
+  inner.add(skin.mesh(paint), room.mesh(spec.kind === 'front' ? saloonBehindCab : saloon), lamps.mesh(glow, false), panes.mesh(glass, false), ...blinkers)
   if (spec.backwards) inner.rotation.y = Math.PI
   g.add(inner)
   return g
@@ -316,12 +318,12 @@ function ring(outer: THREE.Vector2[], inner: THREE.Vector2[]) {
 }
 
 /** Lamps, number, grille, coupler. */
-function endOfCar(spec: HalfSpec, shell: Shell, skin: Kit, lamps: Kit) {
+function endOfCar(spec: HalfSpec, shell: Shell, skin: Kit, lamps: Kit): THREE.Group[] {
   const at = (u: number, y: number) => shell.point(u, y)
   const face = -TIP - .012
   skin.box(C.dark, .16, .12, .5, 0, .56, -TIP + .02)            // coupler
   skin.box(C.dark, .3, .18, .1, 0, .56, -TIP - .2)
-  if (spec.kind === 'middle') return
+  if (spec.kind === 'middle') return []
   skin.disc(C.chrome, .125, .05, 0, 1.24, face)
   lamps.disc('#fff7dc', .1, .02, 0, 1.24, face - .025)
   skin.add(textGeometry(spec.number, .125, .008).rotateY(Math.PI).translate(0, .985, face), C.rubber)
@@ -336,15 +338,22 @@ function endOfCar(spec: HalfSpec, shell: Shell, skin: Kit, lamps: Kit) {
     if (spec.kind === 'tail') {
       const p = at(s * .93, 1.13), q = shell.point(s * .93, 1.13, 1).sub(p)
       skin.add(new THREE.BoxGeometry(.13, .46, .02).rotateY(Math.atan2(q.x, q.z)).translate(p.x + q.x * .008, p.y, p.z + q.z * .008), C.steel)
-      ;[[C.amber, 1.28], [C.red, 1.14], [C.red, .98]].forEach(([c, y]) => put(lamps, c as string, .05, .93, y as number, .02))
+      ;[[LENS, 1.28], [C.red, 1.14], [C.red, .98]].forEach(([c, y]) => put(lamps, c as string, .05, .93, y as number, .02))
     } else {
-      put(lamps, C.amber, .045, 1.12, 1.6, .012)
+      put(lamps, LENS, .045, 1.12, 1.6, .012)
       // mirrors
       const m = at(s * (CORNER - .15), 2.35)
       skin.rod(C.dark, .012, [m.x, 2.55, m.z], [m.x + s * .2, 2.5, m.z - .12])
       skin.box(C.dark, .15, .26, .05, m.x + s * .22, 2.36, m.z - .13)
     }
   }
+  const blinkers = ([1, -1] as const).map(side => {
+    const kit = new Kit(), s = spec.backwards ? side : -side, tail = spec.kind === 'tail', u = tail ? .93 : 1.12, y = tail ? 1.28 : 1.6
+    const p = at(s * u, y), d = shell.point(s * u, y, 1).sub(p), out = tail ? .022 : .014
+    kit.add(new THREE.CylinderGeometry(tail ? .054 : .05, tail ? .054 : .05, .032, 14).rotateX(Math.PI / 2).rotateY(Math.atan2(d.x, d.z)).translate(p.x + d.x * out, p.y, p.z + d.z * out), LIT)
+    if (!tail) kit.add(new THREE.CylinderGeometry(.02, .02, .008, 3).rotateY(s * Math.PI / 2).translate(s * .05 + .1, .024, -.02).rotateX(.5).translate(0, 1.72, -3.3), ARROW)
+    return blinker(side, kit, [[[p.x, p.y, p.z], d.x, d.z]])
+  })
   if (spec.kind === 'front') {
     for (const u of [-.74, .74]) skin.add(shell.wrap(sheet(u - .018, u + .018, [SILL - .02, LINTEL + .02]), .004), C.rubber)
     for (const s of [-1, 1]) {                                  // wipers
@@ -352,17 +361,15 @@ function endOfCar(spec: HalfSpec, shell: Shell, skin: Kit, lamps: Kit) {
       skin.rod(C.rubber, .009, [p.x, p.y, p.z - .03], [q.x, q.y, q.z - .03])
     }
   }
+  return blinkers
 }
 
-/** Bellows and the vertical bars that protect it. Each half carries its own share. */
+const FOLDS: [number, number][] = [[-W + .03, .56], [W - .03, .56], [W - .03, 2.8], [W - .3, 3.06], [-W + .3, 3.06], [-W + .03, 2.8]]
+/** Between two halves; each of them has its joint at its own end. */
+export const buildBellows = () => new Bellows(JOINT, HALF_LENGTH / 2, -JOINT, FOLDS, C.bellows, [matt, saloon])
+
+/** Turntable, portal, and the vertical bars that protect the bellows. */
 function joint(skin: Kit, room: Kit) {
-  const gap = HALF_LENGTH / 2 - JOINT
-  for (let i = 0; i < 5; i++) {
-    const z = JOINT + gap * (i + .5) / 5, w = i % 2 ? W - .11 : W - .04, d = gap / 5 + .004
-    for (const s of [-1, 1]) skin.box(C.bellows, .06, 2.35, d, s * (w - .03), 1.75, z)
-    skin.box(C.bellows, 2 * w - .1, .06, d, 0, i % 2 ? 2.98 : 3.03, z)
-    skin.box(C.bellows, 2 * w - .1, .05, d, 0, .62, z)
-  }
   for (const s of [-1, 1]) {
     skin.rod(C.steel, .025, [s * (W + .015), .6, JOINT + .05], [s * (W + .015), 2.85, JOINT + .05])
     for (const y of [1.0, 2.3]) skin.rod(C.chrome, .014, [s * (W + .015), y, JOINT + .05], [s * (W + .015), y, HALF_LENGTH / 2 + .05])
