@@ -101,8 +101,8 @@ parts if no data was built. After changes to rendering, also look at screenshots
   - Lights of our ride also go with other trams on the same crossing in our direction or against it (`passes`), not
     with trams crossing our way.
 - Published at `https://spiele.fam-bleher.de/tram/` by `tools/deploy_web.sh` (tests, build, rsync over ssh): **only when
-  the user says so**. It touches only that folder. The game is not on the landing page yet, on the user's wish; do not
-  add it unasked. `tools/htaccess` sets caching and compresses JSON there.
+  the user says so**. It touches only that folder. The tile on the landing page is in
+  `~/coding/godot/landing` (own repository, uploaded by its `deploy.sh`); its picture needs the credits in the footer there. `tools/htaccess` sets caching and compresses JSON there.
   - Old and new chunks do not fit together (their names count from `origin`, which moves with new lines). So each version of the data goes
     into its own folder `data-<hash>`, built into the page by `VITE_DATA`; `index.html` is replaced last, after a comparison of
     all contents, and switches everything at once. The new folder starts as a copy of the one before, made on the server, so only changes are sent. The version before is kept for pages that are open. Broken connections are tried again.
@@ -227,6 +227,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
 - 2026-12-27: Uploads that cannot break the published game, and only the lines near the ride are loaded; published.
 - 2026-12-27: Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap; small map on at first.
 - 2026-12-27: Lines on the start page in groups, with a search by number; published together with the changes before.
+- 2026-12-27: Tile on the landing page.
 
 A live mode with current delays was examined but not built, see `LIVE_MODE.md`.
 
