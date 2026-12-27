@@ -25,7 +25,7 @@ What is real, what is guessed and what is missing is explained [for players](htt
 You need Python 3.10 or newer, Node.js 22.18 or newer, and a browser with WebGL 2. The city data is not in this repository, you build it from the sources. Begin with
 a short piece of one line:
 
-    git clone <address of this repository> tramsim && cd tramsim
+    git clone https://github.com/tbleher/tramsim.git && cd tramsim
     python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
     .venv/bin/python tools/build_data.py --route 19:Karlsplatz:Max-Weber-Platz
     cd web && npm install && npm run dev

@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-27
 
+- Source code on GitHub, linked from the page about the game.
 - Repository prepared for publication: the data build is a package, the page's modules are in folders, documentation in `docs/`.
 - Page about the game (`ueber.html`).
 - Closed joints of bus and tram, wheel housings, no flickering floor, and indicators.
