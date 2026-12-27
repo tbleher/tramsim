@@ -28,21 +28,22 @@ test -s public/data/index.json || { echo "No city data: run tools/build_data.py 
 DATA=data-$(sha1sum public/data/index.json | cut -c1-10)
 VITE_DATA=$DATA/ npm run build
 rm -r dist/data
-cp -a public/data "dist/$DATA"          # keeps the dates, so that a second run does not send everything again
+cp -a public/data "dist/$DATA"          # keeps the dates
 cp ../tools/htaccess dist/.htaccess
 
 echo "Uploading $DATA"
 again on_server "mkdir -p '$ROOT'"
-again rsync -rt --timeout=40 --chmod=D755,F644 --exclude /index.html dist/ "$DEST/"
+# start from a copy of the newest data on the server: then only what is different has to be sent
+again on_server "cd '$ROOT' && { [ -d '$DATA' ] || { old=\$(ls -dt data data-* 2>/dev/null | head -n 1); [ -z \"\$old\" ] || { rm -rf copying && cp -a \"\$old\" copying && mv copying '$DATA'; }; }; }"
+send() {        # by content, not by date
+	rsync -rtc --delete --stats --timeout=120 --chmod=D755,F644 "dist/$DATA/" "$DEST/$DATA/" | grep -E "files transferred|bytes sent" &&
+	rsync -rtc --timeout=120 --chmod=D755,F644 --exclude /index.html --exclude "/$DATA" dist/ "$DEST/"
+}
+again send
 # compare the contents of everything before anybody gets to see it
-check() { left=$(rsync -rcn --timeout=120 --out-format=%n --exclude /index.html dist/ "$DEST/") || return 1; }
-again check
-if [ -n "$left" ]; then
-	echo "These files differ, sending them again: $(echo "$left" | wc -l)"
-	again rsync -rtc --timeout=120 --chmod=D755,F644 --exclude /index.html dist/ "$DEST/"
-	again check
-	[ -z "$left" ] || { echo "Files on the server still differ, the old version stays online" >&2; exit 1; }
-fi
+left=$(rsync -rcn --delete --timeout=120 --out-format=%n "dist/$DATA/" "$DEST/$DATA/" && rsync -rcn --timeout=120 --out-format=%n --exclude /index.html dist/ "$DEST/") ||
+	{ echo "Could not compare the files, the old version stays online; run this again" >&2; exit 1; }
+[ -z "$left" ] || { echo "Files on the server still differ, the old version stays online:" "$left" >&2; exit 1; }
 again rsync -t --timeout=40 --chmod=F644 dist/index.html "$DEST/"
 echo "$DATA is online"
 

@@ -105,7 +105,7 @@ parts if no data was built. After changes to rendering, also look at screenshots
   add it unasked. `tools/htaccess` sets caching and compresses JSON there.
   - Old and new chunks do not fit together (their names count from `origin`, which moves with new lines). So each version of the data goes
     into its own folder `data-<hash>`, built into the page by `VITE_DATA`; `index.html` is replaced last, after a comparison of
-    all contents, and switches everything at once. The version before is kept for pages that are open. Broken connections are tried again.
+    all contents, and switches everything at once. The new folder starts as a copy of the one before, made on the server, so only changes are sent. The version before is kept for pages that are open. Broken connections are tried again.
     `TARGET=/some/folder tools/deploy_web.sh` tries it out on this computer.
   - `cells` in `index.json` are the 500 m squares each line runs through; `linesNear()` picks by them the lines to load. The plan must stay
     the same as with all lines (there is a test), only their numbers have to be put back (`renumber()`).
