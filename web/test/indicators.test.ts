@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Indicators, lit, turns } from '../src/indicators.ts'
-import { Track } from '../src/ride.ts'
+import { Indicators, lit, turns } from '../src/model/indicators.ts'
+import { Track } from '../src/model/ride.ts'
 
 /** A way of straight pieces and bends: [length, degrees to the left]. */
 function way(...parts: [number, number][]) {

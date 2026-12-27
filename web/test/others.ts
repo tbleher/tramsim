@@ -1,19 +1,17 @@
 // Rides among all the other trams and buses, checked second by second. It takes minutes, so it is shared out: others1.test.ts and so on.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { nextAt, planPlatforms } from '../src/departures.ts'
-import { LightPlan } from '../src/lights.ts'
-import { Ride, Track, type LineData } from '../src/ride.ts'
-import { trips, withTrip } from '../src/timetable.ts'
-import { lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
-
-const dir = new URL('../public/data/', import.meta.url)
-const real = existsSync(new URL('index.json', dir)) ? false : 'no data built'
+import { dir, notAll } from './built.ts'
+import { nextAt, planPlatforms } from '../src/model/departures.ts'
+import { LightPlan } from '../src/model/lights.ts'
+import { Ride, Track, type LineData } from '../src/model/ride.ts'
+import { trips, withTrip } from '../src/model/timetable.ts'
+import { lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/model/traffic.ts'
 
 /** The rides are shared out among `PARTS` test files, which node runs at the same time. */
 const PARTS = 4
-export const checkOthers = (part: number) => test(`other trams keep clear of ours and the lights know them, part ${part + 1} of ${PARTS}`, { skip: real }, () => {
+export const checkOthers = (part: number) => test(`other trams keep clear of ours and the lights know them, part ${part + 1} of ${PARTS}`, { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), read = (f: string) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
   const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
   const rails = files.map((f: { data: LineData }) => new Rail(new Track(f.data.path), f.data))

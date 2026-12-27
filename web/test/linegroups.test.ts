@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { findLines, groupOf } from '../src/linegroups.ts'
+import { findLines, groupOf } from '../src/model/linegroups.ts'
 
 test('every kind of line has its group', () => {
   assert.deepEqual([['19'], ['N19'], ['50', true], ['X80', true], ['100', true], ['O7', true], ['N40', true]].map(([l, bus]) => groupOf(l as string, !!bus)),

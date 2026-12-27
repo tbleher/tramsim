@@ -1,12 +1,13 @@
 {
   "name": "tramsim",
   "version": "1.0.0",
-  "description": "Ride a Munich tram through open data",
+  "description": "Ride Munich trams and buses through a 3D city made of open data",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "screenshot": "node scripts/screenshot.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
@@ -19,5 +20,8 @@
   },
   "private": true,
   "type": "module",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  }
 }

@@ -1,0 +1,60 @@
+# Changelog
+
+The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
+
+## 2026-12-27
+
+- Repository prepared for publication: the data build is a package, the page's modules are in folders, documentation in `docs/`.
+- Page about the game (`ueber.html`).
+- Closed joints of bus and tram, wheel housings, no flickering floor, and indicators.
+- Lines on the start page in groups, with a search by number.
+- Title "Mit Bus und Tram durch München"; on phones the credits take one line and open with a tap; small map on at first.
+- Uploads that cannot break the published game, and only the lines near the ride are loaded.
+- The last 17: 157, 159, 183, 185, 186, 190, 192 to 196, X80, O7, N74 and N79 to N81 (218 rides in all, 5671 chunks, 175 MB).
+  All bus lines but the four E lines are built.
+- Lines 172 (Dachau), 174 and 176 (186 rides in all, 4839 chunks, 152 MB).
+- 16 more: 139, 141, 145, 149, 164, 170, 171, 173, 175, 181, 188, 189, 191, 199, N71 and N75 (180 rides in all, 4554 chunks,
+  146 MB). Planning the traffic and the build of lights and names are much faster.
+- 17 more bus lines: 134, 136, 140, 143, 154, 160 to 162, 165, 166, 169, 180, 182, 187, 197, X36 and N40 (146 rides in all,
+  3894 chunks, 130 MB).
+- Bus lines 135 and 158 with a very small bus (113 rides in all, 3480 chunks, 120 MB).
+- 24 more bus lines: 16 city lines and 8 night lines, with a shorter bus on the less frequent ones (110 rides in all,
+  3405 chunks, 117 MB).
+- Small map.
+
+## 2026-12-26
+
+- Trips over a part of the route, about 900 more on a weekday.
+- Line 50 also runs on Sundays and holidays, on its shorter route (64 rides in all).
+- Connections from stop to stop with changes.
+- Other buses on the road, and bus lines 50 to 64 (62 rides in all, 2976 chunks,
+  103.2 MB).
+- Bus 100 as a local trial (36 rides in all), with lane markings along its route.
+- Shop names are always on; the button "Läden" is gone.
+- Seasons can be chosen: light, trees and grass.
+- Night lines N17, N19, N20 and N27 (34 rides in all; no new chunks were needed, 59.8 MB).
+- Names of shops, restaurants and public buildings on the facades, can be switched off.
+- Trams drive through the turning loops and wait there for their next trip.
+- Departure displays at all platforms near the ridden line.
+- The resolution recovers after slow moments.
+- Shadows reach as far as the view.
+- Drivers in uniform.
+- First published.
+
+## 2026-12-25
+
+- Other trams run to the timetable.
+- Light follows the time of day and season: dusk, night, lit windows, street lamps, headlight.
+- Choice of day (Monday to Sunday, Feiertag) and departure; the default is the next tram in Munich time.
+- Tram signals and car traffic lights.
+- Street name signs (687 posts, 1531 plates).
+- Start page: choose the line, then direction and stop. All 13 day lines built (12, 14, 16 to 21, 23, 25, 27
+  to 29: 26 rides, 1571 chunks, 59.3 MB).
+- Lines 16, 17 and 18 added (8 rides, 931 chunks, 36.4 MB). Timetable step reads `stop_times.txt` in two
+  passes (70 MB of memory instead of 6 GB). All 13 day lines are estimated at about 64 MB.
+- Street View button: a plain link with position and viewing direction, no API key, pauses the ride.
+- Tram remodelled as the Munich P type with trailer, cab and interior.
+- Licences checked, credits completed, licence page added. Code put under the MIT License.
+- UI in German, choice of boarding stop, full line 19 (Pasing to St.-Veit-Straße, both directions,
+  431 chunks, 17.5 MB). Added the test that nothing blocks the tram.
+- Prototype: line 19, Karlsplatz to Max-Weber-Platz, with streaming, three views and 3D stop signs.

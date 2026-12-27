@@ -1,0 +1,42 @@
+"""Settings: which lines are built, where the data comes from, sizes, coordinates."""
+import time
+from pathlib import Path
+
+from pyproj import Transformer
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+RAW, OUT = ROOT / "raw", ROOT / "web/public/data"
+BAYERN = "https://download1.bayernwolke.de/a"
+GTFS_URL = "https://www.mvg.de/static/gtfs/google_transit.zip"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+UA = {"User-Agent": "tram-data-builder/1.0"}
+
+CITY = "47.95,11.31,48.30,11.80"       # south, west, north, east
+CHUNK = 250          # chunk edge length in m
+GRID = 2.5           # terrain grid spacing in m
+Q = 64               # position units per metre in chunk files (int16)
+DAY_LINES = "12 14 16 17 18 19 20 21 23 25 27 28 29".split()
+NIGHT_LINES = "N17 N19 N20 N27".split()
+# see "bus lanes" below
+BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135 136 139 140 141 142 143 144 145 "
+             "149 150 151 153 154 155 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 "
+             "178 180 181 182 183 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 X36 X80 O7 "
+             "N40 N41 N43 N44 N45 N71 N72 N74 N75 N76 N77 N78 N79 N80 N81").split()
+# 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
+# Lines 135 and 158 have very small buses with 12 seats, 8 m long.
+SOLO = {*"134 136 140 144 149 157 159 165 167 170 171 174 176 178 182 186 187 188 189 190 191 194 196 198 199 X80 O7".split(), *(l for l in BUS_LINES if l.startswith("N"))}
+MINI = {"135", "158"}
+# The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
+ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}, "199": {"Berg am Laim", "Neubiberg, Campeon West"}}
+SWAPPED = [("de:09162:226:31:71", "de:09162:227:32:72")]     # Kemnatenstraße and Hirschgartenallee northbound: MVG has each at the other's place
+TRACK_STEP = 2.5     # spacing of track points in m
+RUNOUT = 150         # track kept beyond the first and last stop in m
+TO_UTM = Transformer.from_crs(4326, 25832, always_xy=True)
+TO_GEO = Transformer.from_crs(25832, 4326, always_xy=True)
+
+
+def log(*a):
+    print(f"[{time.perf_counter() - T0:5.1f}s]", *a, flush=True)
+
+
+T0 = time.perf_counter()

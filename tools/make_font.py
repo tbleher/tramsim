@@ -4,7 +4,7 @@
     pip install fonttools
     python tools/make_font.py /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf
 
-Only needed to change the font; the result is web/src/signfont.json.
+Only needed to change the font; the result is web/src/scene/signfont.json.
 """
 import json, sys
 from pathlib import Path
@@ -34,4 +34,4 @@ for ch in CHARS:
 head = font["head"]
 data = {"glyphs": out, "familyName": font["name"].getDebugName(4), "resolution": head.unitsPerEm,
         "boundingBox": {"xMin": head.xMin, "xMax": head.xMax, "yMin": head.yMin, "yMax": head.yMax}, "underlineThickness": 50}
-Path(__file__).resolve().parent.parent.joinpath("web/src/signfont.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+Path(__file__).resolve().parent.parent.joinpath("web/src/scene/signfont.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))

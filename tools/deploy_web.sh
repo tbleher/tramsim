@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests and builds the page and uploads it to the games site, folder /tram/. Does not touch the landing page.
+# Tests and builds the page and uploads it to a web server over ssh. HOST and ROOT, the folder there, come from
+# tools/deploy.env (see deploy.env.example). Only that folder is touched.
 #
 # Every version of the city data has a folder of its own, data-<version>, and only index.html says which one is used
 # (through the script it names). index.html goes last, when all the rest has arrived and is checked. So until then
@@ -7,8 +8,12 @@
 #
 # TARGET=/some/folder uploads to a folder on this computer instead, without tests, for trying it out.
 set -eu
-HOST=spiele-fam-bleher@spiele.fam-bleher.de
-ROOT=/srv/www/spiele.fam-bleher.de/tram
+cd "$(dirname "$0")"
+if [ -z "${TARGET:-}" ]; then
+	[ -f deploy.env ] || { echo "Copy tools/deploy.env.example to tools/deploy.env and fill it in" >&2; exit 1; }
+	. ./deploy.env
+	: "${HOST:?missing in tools/deploy.env}" "${ROOT:?missing in tools/deploy.env}"
+fi
 TRIES=${TRIES:-30} PAUSE=${PAUSE:-20}
 export RSYNC_RSH="ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
 if [ -n "${TARGET:-}" ]; then ROOT=$TARGET DEST=$TARGET; on_server() { sh -c "$1"; }
@@ -22,9 +27,9 @@ again() {       # a command that may fail because of the connection
 	done
 }
 
-cd "$(dirname "$0")/../web"
+cd ../web
 test -s public/data/index.json || { echo "No city data: run tools/build_data.py first" >&2; exit 1; }
-[ -n "${TARGET:-}" ] || npm test
+[ -n "${TARGET:-}" ] || WHOLE=1 npm test          # also fails if lines are missing
 DATA=data-$(sha1sum public/data/index.json | cut -c1-10)
 VITE_DATA=$DATA/ npm run build
 rm -r dist/data

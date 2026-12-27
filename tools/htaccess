@@ -1,4 +1,4 @@
-# For the folder /tram/ on the games site (Apache).
+# Settings for Apache, uploaded by deploy_web.sh into the folder of the game.
 # Lines and timetables are JSON, which this server does not compress by itself. A list here replaces that of the
 # server, so the other types are repeated. The chunks are gzip files already.
 AddOutputFilterByType DEFLATE application/json text/html text/css text/javascript application/javascript

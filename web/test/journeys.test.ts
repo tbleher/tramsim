@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { dir, notAll } from './built.ts'
 import { test } from 'node:test'
-import type { Index } from '../src/format.ts'
-import { Network, stopNamed, walkTime, type Journey } from '../src/journeys.ts'
-import { Ride, Track } from '../src/ride.ts'
-import { arrival, departure, serves, trips, withTrip, type Timetable } from '../src/timetable.ts'
-import { planTraffic, Rail, touching, whereabouts, type LineFiles } from '../src/traffic.ts'
+import type { Index } from '../src/model/format.ts'
+import { Network, stopNamed, walkTime, type Journey } from '../src/model/journeys.ts'
+import { Ride, Track } from '../src/model/ride.ts'
+import { arrival, departure, serves, trips, withTrip, type Timetable } from '../src/model/timetable.ts'
+import { planTraffic, Rail, touching, whereabouts, type LineFiles } from '../src/model/traffic.ts'
 
 type Line = Index['lines'][number]
 const line = (name: string, stops: [string, number, number][]): Line => ({ line: name, color: '#000000', headsign: stops.at(-1)![0], file: '', times: '',
@@ -37,7 +38,7 @@ test('understands what is typed for a stop', () => {
     assert.equal(stopNamed(names, typed), name)
 })
 
-const dir = new URL('../public/data/', import.meta.url), skip = !existsSync(new URL('index.json', dir))
+const skip = notAll
 const read = <T>(f: string): T => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
 const real = () => {
   const { lines } = read<Index>('index.json')

@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { Sharpness } from '../src/sharpness.ts'
-import { nextAt, planPlatforms, renumber } from '../src/departures.ts'
-import { linesNear, BUS_LENGTH, MINI_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/traffic.ts'
-import { arrival, departure, destination, isHoliday, lastStop, munichNow, nightOf, sameStops, serves, tripOf, trips, tripsAround, withTrip } from '../src/timetable.ts'
+import { dir, noData, notAll } from './built.ts'
+import { Sharpness } from '../src/model/sharpness.ts'
+import { nextAt, planPlatforms, renumber } from '../src/model/departures.ts'
+import { linesNear, BUS_LENGTH, MINI_LENGTH, SOLO_LENGTH, follows, lengthOf, planTraffic, Rail, touching, whereabouts } from '../src/model/traffic.ts'
+import { arrival, departure, destination, isHoliday, lastStop, munichNow, nightOf, sameStops, serves, tripOf, trips, tripsAround, withTrip } from '../src/model/timetable.ts'
 import { gunzipSync } from 'node:zlib'
-import { parseChunk } from '../src/format.ts'
-import { streetViewUrl, toLatLon } from '../src/geo.ts'
-import { lightAt, sunAt, windowsAt } from '../src/daylight.ts'
-import { LightPlan, type CarState } from '../src/lights.ts'
-import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/seasons.ts'
-import { Ride, Track, type LineData } from '../src/ride.ts'
-import { DRAWBAR, HITCH, MINI_BASE, NOSE, SOLO_BASE, Trail, WHEELBASE } from '../src/trail.ts'
+import { parseChunk } from '../src/model/format.ts'
+import { streetViewUrl, toLatLon } from '../src/model/geo.ts'
+import { lightAt, sunAt, windowsAt } from '../src/model/daylight.ts'
+import { LightPlan, type CarState } from '../src/model/lights.ts'
+import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/model/seasons.ts'
+import { Ride, Track, type LineData } from '../src/model/ride.ts'
+import { DRAWBAR, HITCH, MINI_BASE, NOSE, SOLO_BASE, Trail, WHEELBASE } from '../src/model/trail.ts'
 
 /** 300 m straight, a 25 m radius right-angle bend, 300 m straight. */
 function bend(gap: number): LineData {
@@ -182,9 +183,7 @@ test('the resolution follows the speed of the computer', () => {
   assert.ok(edge.changes < 20 && edge.seen.filter(v => v === .7).length > 1100, `${edge.changes} changes`)
 })
 
-const dir = new URL('../public/data/', import.meta.url)
-const real = existsSync(new URL('index.json', dir)) ? false : 'no data built'
-test('built lines run to time and stay on the ground', { skip: real }, () => {
+test('built lines run to time and stay on the ground', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   for (const l of index.lines) {
     const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')))
@@ -213,7 +212,7 @@ test('a trip can serve a part of the route', () => {
   check(new Ride(ride))
   assert.deepEqual(tripOf({ ...table, first: undefined, beyond: undefined }, 0, 5), { start: 5, times: table.profiles[0], first: 0, beyond: undefined })
 })
-test('every departure of the week can be driven', { skip: real }, () => {
+test('every departure of the week can be driven', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const usual = new Map<string, string[]>()              // the first ride of a direction has all stops, variants fewer
   const daily = new Map<string, number[]>()              // departures of all variants together
@@ -251,7 +250,7 @@ test('every departure of the week can be driven', { skip: real }, () => {
     sums.forEach((n, d) => assert.ok(runs[d] ? n > (few[line] ?? (line.startsWith('N') ? 2 : line === '163' && d > 4 ? 0 : 10)) : n === 0, `${way}: trips per day ${sums}`))
   }
 })
-test('all chunk files are intact', { skip: real }, () => {
+test('all chunk files are intact', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const n = index.chunk / index.grid + 1
   for (const [cx, cy, size] of index.chunks) {
@@ -264,7 +263,7 @@ test('all chunk files are intact', { skip: real }, () => {
     assert.equal(c.head.runs.reduce((a, x) => a + x, 0) * 3, c.i16('rail').length)
   }
 })
-test('nothing stands in the way of the tram', { skip: real }, () => {
+test('nothing stands in the way of the tram', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   // The path at 1 m and 3 m above the rails, as segments sorted into 25 m cells.
   type Seg = [number, number, number, number, number, number, string]
@@ -291,7 +290,7 @@ test('nothing stands in the way of the tram', { skip: real }, () => {
   }
   assert.deepEqual([...hits].slice(0, 20), [])
 })
-test('trams drive through the turning loops to the next departure', { skip: real }, () => {
+test('trams drive through the turning loops to the next departure', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const files = index.lines.map((l: { file: string }) => ({ data: JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')) }))
   const without: string[] = []
@@ -307,7 +306,7 @@ test('trams drive through the turning loops to the next departure', { skip: real
   })
   assert.deepEqual(without, ['14 Willibaldplatz', '16 Effnerplatz'])       // no loop mapped within reach
 })
-test('traffic lights always let the tram pass and never jump', { skip: real }, () => {
+test('traffic lights always let the tram pass and never jump', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
   for (const l of index.lines) for (const early of [false, true]) {
@@ -331,7 +330,7 @@ test('traffic lights always let the tram pass and never jump', { skip: real }, (
     }
   }
 })
-test('planning with only the lines near the ride changes nothing', { skip: real }, () => {
+test('planning with only the lines near the ride changes nothing', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), read = (f: string) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))
   const files = index.lines.map((l: { file: string; times: string }) => ({ data: read(l.file), table: read(l.times) }))
   const at = (line: string, k: number) => index.lines.findIndex((l: { line: string }) => l.line === line) + k
@@ -349,8 +348,8 @@ test('planning with only the lines near the ride changes nothing', { skip: real 
     assert.deepEqual(fewer, signs, index.lines[mine].file)
   }
 })
-test('street name signs and shop names stand clear of the tram', { skip: real }, () => {
-  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/signfont.json', import.meta.url), 'utf8')).glyphs
+test('street name signs and shop names stand clear of the tram', { skip: notAll }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/scene/signfont.json', import.meta.url), 'utf8')).glyphs
   const cells = new Map<string, number[]>()           // path points in 10 m cells
   for (const l of index.lines) {
     const p: number[] = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')).path

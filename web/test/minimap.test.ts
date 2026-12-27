@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AROUND, fit, pieces, scaleLength } from '../src/minimap.ts'
-import { Track } from '../src/ride.ts'
+import { AROUND, fit, pieces, scaleLength } from '../src/ui/minimap.ts'
+import { Track } from '../src/model/ride.ts'
 
 test('the map shows the whole route', () => {
   const f = fit([{ x: -1000, y: 0 }, { x: 3000, y: 500 }])
