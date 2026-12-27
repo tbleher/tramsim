@@ -216,7 +216,8 @@ class Bridges:
                 i, j = (xy[k] - (t.x0, t.y0)) / GRID
                 for a in (int(i), int(i) + 1):
                     for b in (int(j), int(j) + 1):
-                        t.g[b, a] = max(t.g[b, a], full[k])
+                        if 0 <= b < t.g.shape[0] and 0 <= a < t.g.shape[1]:        # rails can reach beyond the area
+                            t.g[b, a] = max(t.g[b, a], full[k])
 
     def _even_road(self, p, structures):
         """Take out what no road does: DGM1 includes the bridges above it, trenches of underpasses, and pits of old building sites.
