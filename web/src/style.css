@@ -70,11 +70,14 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #map:hover svg { background: #315675; }
 #map.night canvas { filter: brightness(.62); }
 #large { width: 84vw; height: 84vh; height: 84dvh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 3px solid var(--board); border-radius: 6px;
-  background: var(--board); box-shadow: 0 12px 40px #10202f80; cursor: pointer; }
+  background: var(--board); box-shadow: 0 12px 40px #10202f80; }
+#large[open] { display: flex; flex-direction: column; }
+#large div { flex: none; display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding-left: .75rem; font-size: .9rem; color: #d5e0e8; }
 #large::backdrop { background: #10202f66; }
-#large canvas { display: block; width: 100%; height: 100%; }
+#large canvas { display: block; flex: 1; width: 100%; min-height: 0; }
+#large.stop canvas { cursor: pointer; }
 #large.night canvas { filter: brightness(.8); }
-#small { position: absolute; top: .5rem; right: .5rem; width: 2.75rem; height: 2.75rem; padding: 0; font: inherit; font-size: 1.2rem; color: #fff; background: var(--board); border: 0; border-radius: 3px; cursor: pointer; }
+#small { flex: none; width: 2.75rem; height: 2.5rem; padding: 0; font: inherit; font-size: 1.2rem; color: #fff; background: none; border: 0; border-radius: 3px; cursor: pointer; }
 #small:hover { background: #315675; }
 #top:has(#map:not([hidden])) ~ #hint { top: 16.6rem; }
 #display { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; align-items: center;
@@ -96,6 +99,8 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #controls a { display: inline-flex; align-items: center; text-decoration: none; }
 .group { display: flex; gap: 2px; }
 #rate { min-width: 3.2rem; }
+#pause svg { display: block; width: 1.05rem; height: 1.05rem; fill: currentColor; }
+#pause:not(.paused) .play, #pause.paused .bars { display: none; }
 #report { width: min(34rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.25rem 1.5rem; color: var(--ink); background: #fbfaf6;
   border: 0; border-radius: 6px; box-shadow: 0 12px 40px #10202f40; }
 #report::backdrop { background: #10202f66; }

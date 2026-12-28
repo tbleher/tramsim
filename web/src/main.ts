@@ -17,6 +17,7 @@ import { walkTime, type Journey, type Leg } from './model/journeys.ts'
 import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
 import { metres, Planner } from './ui/planner.ts'
 import { copyOf, openReport, reporting } from './ui/report.ts'
+import { APPROACH, before, nextArrival } from './model/jump.ts'
 import { Minimap, type Part } from './ui/minimap.ts'
 import { RouteMap } from './ui/routemap.ts'
 import { lengthOf, sizeOf } from './model/traffic.ts'
@@ -65,7 +66,9 @@ let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
 // A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
 let tour: { journey: Journey; day: number; leg: number } | null = null
-let platform: { eye: THREE.Vector3; heading: number; stop: number } | null = null
+type Platform = { eye: THREE.Vector3; heading: number; stop: number }
+let platform: Platform | null = null, stood: Platform | null = null      // stood: the platform where this ride began
+let first = 0                         // the earliest moment of this ride to go back to
 let taken: Pick<Moment, 'file' | 'day' | 'trip' | 'stand'> | null = null        // what was boarded, for error reports
 const DOORS = 3, ALIGHT = 6           // s after the arrival until the passenger is on, or off
 
@@ -87,7 +90,7 @@ function setView(v: View) {
   }
   $('skip').textContent = platform ? 'Nicht warten' : 'Nächster Halt'
 }
-function setPaused(p: boolean) { paused = p; $('pause').textContent = p ? 'Weiter' : 'Pause' }
+function setPaused(p: boolean) { paused = p; $('pause').classList.toggle('paused', p); $('pause').title = p ? 'Weiter (Leertaste)' : 'Pause (Leertaste)'; $('pause').setAttribute('aria-label', p ? 'Weiter' : 'Pause') }
 function setRate(r: number) { rate = r; $('rate').textContent = `${r}×` }
 
 async function getJson<T>(file: string, query = ''): Promise<T> {
@@ -98,7 +101,7 @@ async function getJson<T>(file: string, query = ''): Promise<T> {
 
 let boarding = false
 /** clock: when the passenger comes to the platform for the next leg of the tour; without it the ride starts on board. */
-async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: number) {
+async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: number, part?: number) {
   if (boarding) return
   boarding = true
   const plan = tour
@@ -120,8 +123,8 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     showRoute(ride)
     world.setSeason(season)
     displays.set([])
-    if (tour && clock !== undefined) tour.leg++          // only now, as the display goes by the ride and the leg
-    platform = clock === undefined ? null : platformAt(ride, stop)
+    if (tour) tour.leg = part ?? tour.leg + (clock === undefined ? 0 : 1)          // only now, as the display goes by the ride and the leg
+    platform = stood = clock === undefined ? null : platformAt(ride, stop)
     others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
@@ -137,6 +140,8 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     vehicle.root.visible = true
     t = clock === undefined ? Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
       : Math.min(Math.max(0, clock - ride.start), ride.arrivals[stop] - 8)      // the last seconds of the arrival are always seen
+    const leg = tour?.journey.legs[tour.leg]
+    first = platform ? t : leg ? ride.arrivals[leg.from - leg.trip.first] : 0
     waiting = true
     shown = ''
     setPaused(false)
@@ -185,24 +190,43 @@ function aboard() {
 }
 function leave() {
   ride = taken = null
-  tour = platform = null
+  tour = platform = stood = null
   others.clear()
   $('hud').hidden = true
   $('start').hidden = false
   $($('start').dataset.mode === 'route' ? 'journeys' : 'rides').querySelector<HTMLButtonElement>('button')?.focus()
 }
-function skip() {
-  if (!ride || waiting) return
-  if (platform) {
-    t = Math.max(t, ride.arrivals[platform.stop] - 10)
-    sharpness.settle()
-    return
+/** To another moment of this ride, forwards or back; the ride goes on once the city is there. */
+function goTo(v: number) {
+  t = Math.min(ride!.duration, Math.max(Math.min(t, first), v))
+  if (stood && !platform && t < ride!.arrivals[stood.stop] + DOORS) {          // back to where one waited for this vehicle
+    platform = stood
+    setView(view)
   }
-  const st = ride.at(t), k = Math.min(st.standing ? st.stop + 1 : st.stop, tour ? placeOff(tour.journey.legs[tour.leg]) : ride.data.stops.length - 1)
-  if (st.turning) { t = ride.duration; return }
-  if (st.standing && st.stop === k) return
-  t = ride.arrivals[k] - 6                              // see the last metres into the stop
+  shown = ''
+  boarded = performance.now()
+  waiting = true
   sharpness.settle()
+}
+function skip() {
+  if (!ride || boarding) return
+  if (platform) {
+    const arrives = ride.arrivals[platform.stop]
+    return goTo(t < arrives - 10 ? arrives - 10 : arrives + DOORS)             // pressed again: get on at once
+  }
+  const last = tour ? placeOff(tour.journey.legs[tour.leg]) : ride.data.stops.length - 1, next = nextArrival(ride.arrivals, t, last)
+  if (next !== null) goTo(next)
+  else if (tour?.journey.legs[tour.leg + 1]) goTo(ride.arrivals[last] + ALIGHT)            // off to the next vehicle
+  else if (ride.at(t).turning) t = ride.duration
+}
+function back() { if (ride && !boarding) goTo(before(t, rate, first)) }
+/** To a stop on the large map; on a connection it may belong to another vehicle. */
+function jump({ part, stop }: { part: number; stop: number }) {
+  if (!ride || boarding) return
+  const leg = tour?.journey.legs[part]
+  if (!tour || !leg) goTo(ride.arrivals[stop] - APPROACH)
+  else if (part === tour.leg) goTo(ride.arrivals[leg.from - leg.trip.first + stop] - APPROACH)
+  else board(leg.line, 0, leg.from + stop, leg.trip, tour.day, undefined, part)
 }
 
 // ---------------------------------------------------------------- display
@@ -307,10 +331,15 @@ function toggleMap() {
   try { localStorage.setItem('karte', on ? '1' : '') } catch { /* then not */ }
 }
 $('maps').onclick = toggleMap
-// The large map lies above everything, while the ride goes on; a click anywhere closes it, and so does Esc.
+// The large map lies above everything, while the ride goes on; a click on a stop jumps there, one anywhere else closes it, and so does Esc.
 const large = $<HTMLDialogElement>('large')
 $('map').onclick = () => { drawn = 0; large.showModal() }
-large.onclick = () => large.close()
+large.onclick = e => {
+  const stop = e.target instanceof HTMLCanvasElement && routeMap.stopAt(e.offsetX, e.offsetY)
+  large.close()
+  if (stop) jump(stop)
+}
+large.onpointermove = e => { if (e.pointerType === 'mouse') large.classList.toggle('stop', routeMap.point(e.target instanceof HTMLCanvasElement ? routeMap.stopAt(e.offsetX, e.offsetY) : null)) }
 function drawMap(r: Ride, s: number, now: number) {
   if ($('map').hidden && !large.open || now - drawn < MAP_MS) return
   drawn = now
@@ -381,6 +410,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b
 $('pause').onclick = () => setPaused(!paused)
 $('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
 $('skip').onclick = skip
+$('back').onclick = back
 $('leave').onclick = leave
 
 // Street View at the front of the tram, looking the same way as the passenger. Google is only contacted on a click.
@@ -430,11 +460,11 @@ function describe(r: Ride): string {
 }
 $('bug').onclick = () => {
   if (!ride) return
-  const before = paused
+  const was = paused
   setPaused(true)
   const info = describe(ride)
   renderer.render(scene, camera)                         // the browser empties the canvas after showing it
-  openReport({ info, view: copyOf(canvas), map: $('map').hidden ? undefined : copyOf($('map').querySelector('canvas')!) }, () => { if (ride) setPaused(before) })
+  openReport({ info, view: copyOf(canvas), map: $('map').hidden ? undefined : copyOf($('map').querySelector('canvas')!) }, () => { if (ride) setPaused(was) })
 }
 /** Goes back to the moment of a report and stops there. */
 async function revisit(m: Moment) {
@@ -460,6 +490,7 @@ addEventListener('keydown', e => {
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
   else if (e.key === 'n') skip()
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); back() }
   else if (e.key === 'm') { if (large.open) large.close(); else toggleMap() }
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
@@ -664,7 +695,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform }, get map() { return map },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform }, get map() { return map }, get routeMap() { return routeMap },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

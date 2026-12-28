@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pieces, scaleLength, type Part } from '../src/ui/minimap.ts'
 import { placeLabels, type Label } from '../src/ui/labels.ts'
-import { fitInto, keyStops } from '../src/ui/routemap.ts'
+import { fitInto, keyStops, nearest } from '../src/ui/routemap.ts'
 import { Track } from '../src/model/ride.ts'
 
 test('the large map shows the whole route in a window of any shape', () => {
@@ -40,4 +40,10 @@ test('the scale has a round length', () => {
 test('a part of the route begins and ends at its stops', () => {
   const p = pieces({ track: new Track([0, 0, 0, 100, 0, 0, 100, 100, 0]), from: 50, to: 150, line: '', color: '', stops: [], names: [] }, 30)
   assert.deepEqual([p[0], p.at(-1)].map(q => [q!.x, q!.y]), [[50, 0], [100, 50]])
+})
+test('a click finds the nearest stop, also on another part of the way', () => {
+  const stops: [number, number][][] = [[[10, 10], [30, 10]], [[100, 100]]]
+  assert.deepEqual(nearest(stops, 22, 12, 20), { part: 0, stop: 1 })
+  assert.deepEqual(nearest(stops, 95, 110, 20), { part: 1, stop: 0 })
+  assert.equal(nearest(stops, 60, 60, 20), null)
 })

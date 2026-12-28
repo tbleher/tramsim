@@ -6,6 +6,7 @@ import { dot, drawArrow, drawScale, FONT, INK, pieces, PAPER, scaleLength, walk,
 interface Places { names: [name: string, rank: number, x: number, y: number][]; rivers: number[][]; water: number[][]; green: number[][] }
 const WATER = '#a9cbdc', GREEN = '#d3e2bf', FAINT = '#6f7a80', ON_GREEN = '#5c7a45', ON_WATER = '#3f7590'
 const EDGE = 26                        // px free around the route
+const REACH = 20                       // px around a stop that still count as a click on it
 const LEAST = 1500                     // m, not closer than this
 
 /** Scale in px/m and the middle, so that all points can be seen in a window of this size. */
@@ -26,6 +27,15 @@ export function keyStops(parts: Part[]): { name: string; at: Point }[] {
   return out
 }
 
+/** A stop by the part of the way and its place among the stops there. */
+export interface Place { part: number; stop: number }
+/** The one nearest to a point of the picture; null if none is near. */
+export function nearest(stops: [number, number][][], x: number, y: number, reach: number): Place | null {
+  let best: Place | null = null, least = reach
+  stops.forEach((l, part) => l.forEach(([a, b], stop) => { const d = Math.hypot(a - x, b - y); if (d < least) { least = d; best = { part, stop } } }))
+  return best
+}
+
 export class RouteMap {
   private c: CanvasRenderingContext2D
   private canvas: HTMLCanvasElement
@@ -37,6 +47,8 @@ export class RouteMap {
   private asked = false
   private stale = true
   private at = { ox: 0, oy: 0, k: 1 }
+  private stops: [number, number][][] = []              // where they are in the picture
+  private pointed: Place | null = null
 
   /** origin: UTM position of the local zero point; lines: the stops of every line, for the pale lines in the background. */
   constructor(canvas: HTMLCanvasElement, origin: [number, number], lines: [number, number][][]) {
@@ -46,7 +58,15 @@ export class RouteMap {
     this.c = canvas.getContext('2d', { alpha: false })!
   }
 
-  setParts(parts: Part[]) { this.parts = parts; this.stale = true }
+  setParts(parts: Part[]) { this.parts = parts; this.stale = true; this.stops = []; this.pointed = null }
+
+  /** The stop at a place in the window, in CSS pixels. */
+  stopAt(x: number, y: number) {
+    const ratio = this.canvas.width / (this.canvas.clientWidth || 1)
+    return nearest(this.stops, x * ratio, y * ratio, REACH * ratio)
+  }
+  /** Shows the name of the stop below the mouse; whether there is one. */
+  point(p: Place | null) { this.pointed = p; return !!p }
 
   /** The names are loaded when the map is opened for the first time; without them it shows the route alone. */
   private load() {
@@ -65,6 +85,16 @@ export class RouteMap {
     const { ox, oy, k } = this.at, at = (p: Point): [number, number] => [ox + p.x * k, oy - p.y * k]
     drawArrow(c, at(vehicle), heading, 1.25 * ratio)
     if (me) dot(c, at(me), 6 * ratio, '#ffc34d', 2.5 * ratio)
+    const p = this.pointed, spot = p && this.stops[p.part]?.[p.stop]
+    if (!p || !spot) return
+    const name = this.parts[p.part].names[p.stop], size = 26 * ratio
+    c.font = `bold ${15 * ratio}px ${FONT}`
+    const wide = c.measureText(name).width + 16 * ratio, x = Math.max(0, Math.min(w - wide, spot[0] - wide / 2)), y = spot[1] > 1.7 * size ? spot[1] - 1.5 * size : spot[1] + .5 * size
+    dot(c, spot, 6 * ratio, '#ffc34d', 2.2 * ratio)
+    c.fillStyle = INK
+    c.beginPath(); c.roundRect(x, y, wide, size, 3 * ratio); c.fill()
+    c.fillStyle = '#fff'
+    c.fillText(name, x + 8 * ratio, y + .7 * size)
   }
 
   private paint(w: number, h: number, ratio: number) {
@@ -94,7 +124,8 @@ export class RouteMap {
       c.lineWidth = width * ratio; c.strokeStyle = color(i); c.stroke()
     })
     const keys = keyStops(this.parts)
-    for (const p of this.parts) p.stops.forEach(s => dot(c, at(p.track.point(s)), 2.6 * ratio, '#fff', 1.2 * ratio))
+    this.stops = this.parts.map(p => p.stops.map(s => at(p.track.point(s))))
+    for (const p of this.stops.flat()) dot(c, p, 2.6 * ratio, '#fff', 1.2 * ratio)
     for (const s of keys) dot(c, at(s.at), 6 * ratio, '#fff', 2.2 * ratio)
 
     // names, the most important first
@@ -126,8 +157,7 @@ export class RouteMap {
     show(1, FAINT, 13)
     show(3, ON_GREEN, 12)
     show(2, FAINT, 12)
-    // the button for closing, and the scale
-    const corners = [{ x: w - 58 * ratio, y: 0, w: 58 * ratio, h: 58 * ratio }, { x: 0, y: h - 32 * ratio, w: 12 * ratio + scaleLength(Math.min(w, h) / k) * k, h: 32 * ratio }]
+    const corners = [{ x: 0, y: h - 32 * ratio, w: 12 * ratio + scaleLength(Math.min(w, h) / k) * k, h: 32 * ratio }]        // the scale
     placeLabels(texts, way.flat(), w, h, corners).forEach((spot, i) => {
       if (!spot) return
       const t = texts[i], x = spot.x + t.w / 2, y = spot.y + t.h / 2

@@ -4,6 +4,8 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-28
 
+- "↶ 10 s" (or the left arrow key) goes back in the ride; a click on a stop of the large map jumps there, on a connection also to another vehicle.
+- "Nächster Halt" pressed twice goes two stops on; it used to go back a little.
 - Large map: a click on the small one shows the whole route in a large window, with start, changes, destination, other stops, districts, rivers and parks. The small map always shows
   the surroundings and names the next change.
 - "Fehler melden" during a ride: sends a text, a picture and the details of the moment by mail, with a link that brings the same moment back.

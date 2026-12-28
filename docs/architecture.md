@@ -220,12 +220,15 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
 - Small map (`web/src/ui/minimap.ts`), button "Karte" or key M, on at first; a choice is kept in `localStorage` (`karte`). North is up. 900 m wide, pictures of the chunks painted
   by `chunk-worker.ts` (`map()`) from the ground shapes and the roof triangles already loaded, only while the map is on. It names the next change once that is in view.
   Drawn every 80 ms; no measurable cost in the frame rate.
-- Large map (`web/src/ui/routemap.ts`): a click on the small one opens it in a dialog, the ride goes on; a click, Esc or M closes it. It always shows the whole route, on a connection
+- Large map (`web/src/ui/routemap.ts`): a click on the small one opens it in a dialog, the ride goes on; a click on a stop jumps there (`stopAt()`), one elsewhere, Esc or M closes it. It always shows the whole route, on a connection
   all legs and the walks (`showRoute()`), and names start, changes and destination, the lines, and other stops where there is room. Everything but the vehicle is painted once per
   route and size.
   - `web/src/ui/labels.ts` (pure) finds the places for the names: the important ones first, none over another or over the route.
   - Districts, places, rivers, lakes, parks and woods are in `web/src/ui/places.json`, made from OSM by `tools/make_places.py`; loaded when the map is first opened. In UTM, so it does not
     depend on `origin` or a data build. The 25 official city districts are not used, their names are too long.
+- Jumps in time (`web/src/model/jump.ts`, pure; `goTo()` in `main.ts`): 10 s back, next stop, a stop on the large map. `next stop` always goes forward, also when the stop is just
+  ahead. One can go back to the beginning of the ride, on a connection to the platform where one waited for this vehicle (`first`, `stood`); a jump to another leg boards it anew.
+  After a jump the clock stands still until the city is there.
 - Resolution (`web/src/model/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
