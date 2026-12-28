@@ -55,10 +55,23 @@
     <button id="maps" title="Karte ein- und ausblenden (Taste M)">Karte</button>
     <button id="skip">Nächster Halt</button>
     <a id="streetview" target="_blank" rel="noopener noreferrer" title="Diese Stelle in Google Street View öffnen (neues Fenster)">Street View</a>
+    <button id="bug" title="Etwas sieht seltsam aus? Meldung mit Bild schicken">Fehler melden</button>
     <button id="leave">Aussteigen</button>
   </div>
   <p id="hint">Zum Umsehen ziehen</p>
 </section>
+
+<dialog id="report" aria-labelledby="report-title">
+  <h2 id="report-title">Fehler melden</h2>
+  <label for="what">Was sieht seltsam aus oder funktioniert nicht?</label>
+  <textarea id="what" rows="4" maxlength="5000" placeholder="z. B. Das Haus links steht auf der Straße"></textarea>
+  <div id="shot"></div>
+  <p>Mitgeschickt werden dieses Bild, Linie, Ort und Uhrzeit im Spiel sowie Angaben zu Browser und Grafikkarte. Die Meldung geht per Mail an den Autor des Spiels.
+  Wenn du eine Antwort möchtest, schreib deine Mailadresse dazu.</p>
+  <details><summary>Alle Angaben ansehen</summary><pre id="details"></pre></details>
+  <p id="sent" role="status"></p>
+  <div class="buttons"><button id="unsent">Abbrechen</button><button id="send">Senden</button></div>
+</dialog>
 
 <footer id="credits">
   <button id="sources" aria-expanded="false" aria-controls="credit" aria-label="Quellen und Lizenzen anzeigen"><span>© OpenStreetMap · Vermessungsverwaltung · MVG · MVV</span> ⓘ</button>

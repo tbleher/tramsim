@@ -12,7 +12,7 @@ overview. How everything works, and why, is in the architecture notes, which bel
   `docs/architecture.md` (changes to the files also in `docs/data-format.md`). Limitations go to `docs/limitations.md`: add new ones, remove those that
   are solved. `web/public/ueber.html` tells the users what is real and what is guessed; keep it true.
 - All text in the user interface is **German**. Code, comments and documentation are English.
-- The server only serves static files. Never add anything that needs a running program there.
+- The server only serves static files. Never add anything that needs a running program there. The one exception is `/fehlerbericht`, which other games use too.
 - Do not commit `raw/`, `web/public/data/` or `web/dist/` (large, generated), nor `tools/deploy.env`.
 - **Publish only when the user says so** (`tools/deploy_web.sh`, live at `https://spiele.fam-bleher.de/tram/`). It touches only that folder.
 - No photo, logo or coat of arms is copied into the game; keep it that way.

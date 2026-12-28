@@ -3,6 +3,7 @@
 /web/public/data/
 /web/public/data.new/
 /web/dist/
+/web/reports/
 node_modules/
 .venv/
 __pycache__/

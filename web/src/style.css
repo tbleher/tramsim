@@ -86,6 +86,21 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #controls a { display: inline-flex; align-items: center; text-decoration: none; }
 .group { display: flex; gap: 2px; }
 #rate { min-width: 3.2rem; }
+#report { width: min(34rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.25rem 1.5rem; color: var(--ink); background: #fbfaf6;
+  border: 0; border-radius: 6px; box-shadow: 0 12px 40px #10202f40; }
+#report::backdrop { background: #10202f66; }
+#report h2 { margin: 0 0 .5rem; font-size: 1.4rem; line-height: 1.2; }
+#report p { margin: .6rem 0; font-size: .9rem; }
+#report #sent { min-height: 1.4em; font-size: 1rem; font-weight: 700; }
+#what { display: block; width: 100%; margin: .4rem 0 .75rem; padding: .5rem .6rem; font: inherit; color: var(--ink); background: #fff; border: 1px solid #c9d0d4; border-radius: 3px; resize: vertical; }
+#shot canvas { display: block; max-width: 100%; max-height: 11rem; border-radius: 3px; }
+#report details { font-size: .9rem; }
+#report summary { cursor: pointer; }
+#details { max-height: 12rem; overflow: auto; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.buttons { display: flex; justify-content: flex-end; gap: .6rem; }
+.buttons button { min-height: 2.5rem; padding: 0 1rem; font: inherit; color: var(--ink); background: none; border: 1px solid var(--ink); border-radius: 3px; cursor: pointer; }
+#send { color: #fff; background: var(--ink); }
+#send:disabled { opacity: .5; cursor: default; }
 #hint { position: fixed; right: 1rem; top: 1rem; margin: 0; padding: .3rem .6rem; background: #0f2233cc; color: #fff; border-radius: 3px; font-size: .9rem; transition: opacity .6s; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 #credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }

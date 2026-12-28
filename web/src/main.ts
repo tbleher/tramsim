@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { Atmosphere } from './scene/atmosphere.ts'
 import { Displays } from './scene/displays.ts'
 import type { Index } from './model/format.ts'
-import { streetViewUrl } from './model/geo.ts'
+import { streetViewUrl, toLatLon } from './model/geo.ts'
+import { findTrip, fromHash, nameTrip, toHash, type Moment } from './model/report.ts'
 import { Ride, Track, type LineData, type State } from './model/ride.ts'
 import { TrafficLights } from './scene/lightposts.ts'
 import { Indicators, lit, SOON } from './model/indicators.ts'
@@ -15,6 +16,7 @@ import { Tram, type Vehicle } from './vehicles/tram.ts'
 import { walkTime, type Journey, type Leg } from './model/journeys.ts'
 import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
 import { metres, Planner } from './ui/planner.ts'
+import { copyOf, openReport, reporting } from './ui/report.ts'
 import { Minimap, type Part } from './ui/minimap.ts'
 import { lengthOf, sizeOf } from './model/traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './model/timetable.ts'
@@ -46,7 +48,7 @@ const buses: Record<string, Bus> = {}
 let vehicle: Vehicle = tram        // a bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
 const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
-let season = seasonOf(natural)
+let season = seasonOf(natural), date = natural                  // date: that of sun and trees
 const air = new Atmosphere(scene, tram, natural)
 let fixed = Number(params.get('light')) || 0           // #light=17.5 keeps the light of 17:30, for pictures
 air.setTime(today.time)
@@ -63,6 +65,7 @@ let yaw = 0, pitch = 0, zoom = 15
 // A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
 let tour: { journey: Journey; day: number; leg: number } | null = null
 let platform: { eye: THREE.Vector3; heading: number; stop: number } | null = null
+let taken: Pick<Moment, 'file' | 'day' | 'trip' | 'stand'> | null = null        // what was boarded, for error reports
 const DOORS = 3, ALIGHT = 6           // s after the arrival until the passenger is on, or off
 
 /** Beside the doors at the front, looking to where the vehicle comes from. */
@@ -105,6 +108,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     if (tour !== plan) return                            // got off meanwhile
     if (signs) { scene.remove(signs); disposeSigns(signs) }
     ride = new Ride(trip ? withTrip(data, trip) : data)
+    taken = { file: info.file, day, trip: trip && nameTrip(trip), stand: clock === undefined ? undefined : stop }
     stop -= trip?.first ?? 0                              // from here on among the stops of the ride
     signs = makeSigns(ride)
     if (lights) { scene.remove(lights.root); lights.dispose() }
@@ -179,7 +183,7 @@ function aboard() {
   setView(view)
 }
 function leave() {
-  ride = null
+  ride = taken = null
   tour = platform = null
   others.clear()
   $('hud').hidden = true
@@ -317,11 +321,12 @@ function drawMap(r: Ride, s: number, now: number) {
   map.draw({ vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined })
 }
 
-let last = performance.now(), odd = false
+let last = performance.now(), odd = false, pace = 16      // pace: ms per frame, smoothed
 const dist = Array.from({ length: AHEAD / 50 }, (_, i) => 50 * (i + 1))
 function frame(now: number) {
   const dt = Math.min(.1, (now - last) / 1000)          // a hidden tab must not jump ahead
   if (ride && !waiting && !paused && now - last < 200 && sharpness.frame(now - last)) resize()
+  pace += (Math.min(1000, now - last) - pace) * .05
   last = now
   if (ride && world) {
     const end = tour && !platform ? ride.arrivals[placeOff(tour.journey.legs[tour.leg])] + ALIGHT : ride.duration
@@ -394,8 +399,63 @@ function aimStreetView() {
 }
 for (const n of ['pointerenter', 'pointerdown', 'focus'] as const) streetView.addEventListener(n, aimStreetView)
 streetView.addEventListener('click', () => { aimStreetView(); setPaused(true) })
+
+// ---------------------------------------------------------------- error reports
+/** Everything needed to see this moment again, and what else may explain it. */
+function describe(r: Ride): string {
+  const st = r.at(t), stops = r.data.stops, i = index.lines.find(l => l.file === taken!.file)!, [ox, oy] = index.origin
+  const place = (x: number, y: number) => { const p = toLatLon(ox + x, oy + y); return `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}` }
+  const at = r.point(st.s), look = camera.getWorldDirection(gaze), gl = renderer.getContext(), gpu = gl.getExtension('WEBGL_debug_renderer_info')
+  const moment: Moment = { ...taken!, t, view, look: [yaw, pitch, zoom], fov: camera.fov, date: date.toISOString().slice(0, 10), light: fixed || undefined }
+  const bearing = Math.round((Math.atan2(look.x, -look.z) * 180 / Math.PI + 360) % 360)
+  aimStreetView()
+  return [
+    `Dieselbe Stelle im Spiel: ${location.origin}${location.pathname}${toHash(moment)}`,
+    `Street View: ${streetView.href}`,
+    '',
+    `Fahrt: ${i.bus ? 'Bus' : 'Tram'} ${i.line} Richtung ${r.data.headsign} (${taken!.file}), Fahrplan ${DAYS[taken!.day]}`,
+    `Uhrzeit im Spiel: ${clock(r.start + t, true)}, ${t.toFixed(1)} s nach der Abfahrt`,
+    `Ort: ${platform ? `wartet an ${stops[platform.stop].name}` : `${st.turning ? 'Wendeschleife nach' : st.standing ? 'hält an' : 'vor'} ${stops[st.stop].name}, ${Math.round(st.v * 3.6)} km/h`}${waiting ? ', Umgebung lädt noch' : ''}`,
+    `Fahrzeug: ${place(at.x, at.y)}, ${st.s.toFixed(1)} m ab Beginn der Strecke`,
+    `Kamera: ${place(camera.position.x, -camera.position.z)}, ${camera.position.y.toFixed(1)} m hoch, Blick nach ${bearing}°, Ansicht ${view}`,
+    `Jahreszeit: ${SEASONS[season].name} (${moment.date})${fixed ? `, Licht von ${fixed} Uhr` : ''}`,
+    ...tour ? [`Verbindung, Teil ${tour.leg + 1}: ${tour.journey.legs.map(l => `${vehicleName(l)} (${index.lines[l.line].stops[l.from]} bis ${index.lines[l.line].stops[l.to]})`).join(', dann ')}`] : [],
+    `Zeitraffer: ${rate}×, Karte: ${$('map').hidden ? 'aus' : map.wide ? 'ganze Strecke' : 'Umgebung'}`,
+    '',
+    `Stadtdaten: ${DATA} ${index.version}, Nullpunkt ${index.origin.join(', ')}`,
+    `Bild: ${canvas.width} × ${canvas.height}, Fenster ${innerWidth} × ${innerHeight} (${devicePixelRatio}×), Schärfe ${Math.round(sharpness.value * 100)} %, ${pace.toFixed(0)} ms je Bild`,
+    `Grafik: ${gl.getParameter(gpu ? gpu.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`,
+    `Browser: ${navigator.userAgent}`,
+    `Gemeldet: ${new Date().toISOString()}`,
+  ].join('\n')
+}
+$('bug').onclick = () => {
+  if (!ride) return
+  const before = paused
+  setPaused(true)
+  const info = describe(ride)
+  renderer.render(scene, camera)                         // the browser empties the canvas after showing it
+  openReport({ info, view: copyOf(canvas), map: $('map').hidden ? undefined : copyOf($('map').querySelector('canvas')!) }, () => { if (ride) setPaused(before) })
+}
+/** Goes back to the moment of a report and stops there. */
+async function revisit(m: Moment) {
+  const i = index.lines.findIndex(l => l.file === m.file)
+  let trip: Trip | undefined
+  if (i >= 0 && m.trip) try { trip = findTrip(await getTimes(index.lines[i].times), m.day, m.trip) } catch { /* the same message will do */ }
+  if (i < 0 || m.trip && !trip) { $('message').textContent = 'Diese Fahrt gibt es im Fahrplan nicht mehr.'; return }
+  await board(i, 0, m.stand ?? 0, trip, m.day, m.stand === undefined ? undefined : 0)
+  if (!ride) return
+  t = Math.min(m.t, ride.duration)
+  if (platform && t >= ride.arrivals[platform.stop] + DOORS) aboard()
+  setView(m.view)
+  ;[yaw, pitch, zoom] = m.look
+  camera.fov = m.fov
+  camera.updateProjectionMatrix()
+  setPaused(true)
+}
+
 addEventListener('keydown', e => {
-  if (!ride || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!ride || reporting() || e.ctrlKey || e.metaKey || e.altKey) return
   if ('123'.includes(e.key) && platform) return
   if (e.key === '1') setView('cab')
   else if (e.key === '2') setView('seat')
@@ -592,12 +652,15 @@ async function init() {
   seasons.onchange = () => {
     const chosen = seasons.value as Season | ''
     season = chosen || seasonOf(natural)
-    air.setDate(chosen ? dateOf(chosen, natural.getUTCFullYear()) : natural)
+    date = chosen ? dateOf(chosen, natural.getUTCFullYear()) : natural
+    air.setDate(date)
     air.setTime(fixed ? fixed * 3600 : today.time)      // the sky behind the start page
   }
   chooseFirst()
   const direct = Number(params.get('line') ?? NaN)
-  if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
+  const moment = fromHash(location.hash)               // the link in an error report
+  if (moment) await revisit(moment)
+  else if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
 }
 init()
 

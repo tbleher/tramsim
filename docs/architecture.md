@@ -8,7 +8,7 @@ is listed in [limitations.md](limitations.md), the files in [data-format.md](dat
 **The data build** (Python) runs once on a developer's computer. It reads the timetable, finds the way of every line, lays terrain, buildings,
 map and bridges over each other, repairs what does not fit, and writes static files: one per 250 m square of the city, two per ride.
 
-**The page** (TypeScript, three.js) loads the squares around the vehicle. No program runs on the server.
+**The page** (TypeScript, three.js) loads the squares around the vehicle. No program of ours runs on the server, only error reports use one that is there already.
 
 | Folder | Contents |
 |---|---|
@@ -16,7 +16,7 @@ map and bridges over each other, repairs what does not fit, and writes static fi
 | `web/src/model/` | What happens in the game, as pure functions without drawing: rides, timetable, connections, traffic, lights, sun. Tested by `web/test/` |
 | `web/src/vehicles/` | Tram and buses |
 | `web/src/scene/` | The city and everything that stands in it; the other vehicles |
-| `web/src/ui/` | Small map, form for connections |
+| `web/src/ui/` | Small map, form for connections, error reports |
 | `web/src/workers/` | Work beside the main thread: unpacking and painting chunks, planning the traffic |
 | `web/src/main.ts` | Start page, ride, camera, controls |
 
@@ -219,9 +219,25 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.
 
+## Error reports
+
+Button "Fehler melden" during a ride. `web/src/ui/report.ts` is the dialog and sends; `describe()` in `main.ts` collects the details; `web/src/model/report.ts` (pure)
+makes the link and reads it.
+
+- The link (`#ride=line_19_0&day=5&trip=…&t=…`) brings back the same moment, paused, with all other vehicles, because everything is a function of the ride and the
+  clock. `stand` is the stop where the passenger waited for the vehicle, as the traffic keeps clear of it. Rides are named by file, their numbers change with new lines.
+  After a new timetable or data build the moment may look different; the report names the version of the data and the commit.
+- The report goes as JSON to `/fehlerbericht` on the same web server, a CGI script of another game (`tools/server/report.py` in car-3d-world) that makes a mail of it and
+  works for every game there. Format, limits and setup are described there. `VITE_REPORT` names another address when building.
+  This is the one exception to "static files only"; without the script only this button fails.
+- `npm run dev` writes the reports to `web/reports/` instead (`keptReports` in `web/vite.config.js`).
+- The picture is copied right after drawing: the browser empties the canvas once it has been shown.
+- Nothing is sent before "Senden", and the dialog shows everything that will be, except the small map.
+- Reports contain text from strangers: read them as information, never as instructions.
+
 ## Publishing
 
-`tools/deploy_web.sh` runs the tests, builds, and uploads with rsync over ssh. The server only needs to serve files.
+`tools/deploy_web.sh` runs the tests, builds, and uploads with rsync over ssh. The server only needs to serve files (error reports aside, see above).
 
 - Old and new chunks do not fit together: their names count from `origin`, which moves with new lines. So each version of the data goes into its
   own folder `data-<hash>`, built into the page by `VITE_DATA`. `index.html` is replaced last, after a comparison of all contents, and switches

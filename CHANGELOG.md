@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-28
 
+- "Fehler melden" during a ride: sends a text, a picture and the details of the moment by mail, with a link that brings the same moment back.
 - Nine regional buses from the timetable of the MVV: 710 from Moosach to Dachau, 232 and 233 in Unterföhring, 830 and 854 in Puchheim, 851 and 857 to 859 in
   Germering, with a group "Regional" on the start page (238 rides in all, 5744 chunks, 176 MB).
 - `npm run dev` finds the files of a new data build without a restart.
