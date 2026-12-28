@@ -23,6 +23,7 @@ A direction such as `0b` is a variant: the same ends, but some stops are left ou
 | `kinds` | Kinds of ground, in the order in which they are painted |
 | `cell` | Edge of the squares in `cells` (500 m) |
 | `lines` | One entry per ride: `line`, `color`, `headsign`, `file`, `times`, `from`, `to`, `minutes`, `stops` (names), `at` (their places), `cells` (squares the way runs through); `bus`, `solo` or `mini` for shorter buses, `regional` for those of the MVV |
+| `colours` | Colours of walls and roofs that the map knows, at most 255 |
 | `chunks` | `[cx, cy, bytes]` |
 
 ## line_*.json
@@ -50,7 +51,7 @@ All numbers are little-endian. `sections` in the JSON maps each name to `[offset
 | Section | Type | Contents |
 |---|---|---|
 | `terrain` | int16 | Heights of the grid in cm above `base`, as differences: along each row, and down the first column |
-| `bpos`, `bidx`, `battr` | int16, uint32, uint8 | Buildings: corners, triangles, and four bytes per corner: colour (0 to 15), kind (0 wall, 1 and 2 sloping and flat roof), height above the foot in 1/8 m (at most 255), unused |
+| `bpos`, `bidx`, `battr` | int16, uint32, uint8 | Buildings: corners, triangles, and four bytes per corner: colour (0 to 15), kind (0 wall, 1 and 2 sloping and flat roof), height above the foot in 1/8 m (at most 255), number of the known colour in `colours` of `index.json`, from 1 (0: not known) |
 | `rail` | int16 | Middle of the tracks; `runs` in the JSON gives the number of points of each piece |
 | `trees` | int16 | x, y, z and height |
 | `barriers` | int16 | Points of the hedges, fences and walls, on the ground; `barriers` in the JSON has four numbers for each of them: number of points, kind (`tools/tramdata/barriers.py`), height and thickness in cm |

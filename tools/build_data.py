@@ -42,6 +42,7 @@ from tramdata.buildings import CELL, cells, read_buildings, tile_bridges
 from tramdata.streetsigns import crossings, nearby, street_signs
 from tramdata.shops import SHOP_REACH, shop_signs, shops
 from tramdata.barriers import barriers, by_chunk, load_barriers, sections
+from tramdata.colours import load_colours, palette
 from tramdata.furniture import crossing_marks, furniture, lamps_beside, load_furniture, section
 from tramdata.signals import TRAM_FRONT, car_lights, signal_nodes, tram_signals
 from tramdata.chunks import flat_mesh, ground_layers, rel, write_chunk
@@ -244,11 +245,23 @@ def main():
     rail_points = np.array([(x, y, surface(x, y)) for l, _ in osm["tram"] for x, y in l.segmentize(3).coords]
                            + [(x, y, z) for p in buses for (x, y), z in zip(p["xy"], heights(p))])
     rail_points = rail_points[np.isfinite(rail_points[:, 2])]
+    coloured = load_colours(area)
+    colours, numbers = palette(coloured)
+    outlines = np.array([c[0] for c in coloured], object)
+    found = STRtree(outlines)
+
+    def near_tile(f):
+        """The outlines with colours on one tile of buildings."""
+        x, y = (int(k) * 1000 for k in f.stem.split("_"))
+        i = np.sort(found.query(box(x - 100, y - 100, x + 2100, y + 2100)))
+        return outlines[i], [numbers[k] for k in i]
     with cf.ProcessPoolExecutor(4) as ex:
-        for part in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points) for f in files]):
+        for part in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points, near_tile(f)) for f in files]):
             for k, v in part.items():
                 buildings[k] += v
-    log(f"{sum(map(len, buildings.values()))} buildings")
+    all_ = [a for b in buildings.values() for *_, a in b]
+    log(f"{len(all_)} buildings, {sum(bool((a[a[:, 1] == 0, 3] > 0).any()) for a in all_)} with a known colour of the walls, "
+        f"{sum(bool((a[a[:, 1] > 0, 3] > 0).any()) for a in all_)} of the roof; {len(colours)} colours")
 
     # ground colours, shifted to local coordinates and sorted into paint order
     shift = lambda g: shapely.transform(g, lambda c: c - (ox, oy))
@@ -363,7 +376,7 @@ def main():
 
     lines = [write_line(new, ride, crossing, lamps, heights, ox, oy) for ride, crossing in zip(paths, lights)]
     version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]
-    (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "cell": CELL, "grid": GRID, "q": Q, "kinds": KINDS,
+    (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "cell": CELL, "grid": GRID, "q": Q, "kinds": KINDS, "colours": colours,
                                                 "lines": lines, "chunks": listing}, ensure_ascii=False, separators=(",", ":")))
     shutil.rmtree(OUT, ignore_errors=True)
     new.rename(OUT)

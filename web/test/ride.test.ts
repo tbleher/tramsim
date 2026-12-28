@@ -293,6 +293,20 @@ test('nothing stands in the way of the tram', { skip: noData }, () => {
   }
   assert.deepEqual([...hits].slice(0, 20), [])
 })
+test('colours of buildings are in the list, and some buildings have one', { skip: noData }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), { colours } = index
+  assert.ok(colours.length > 20 && colours.length < 256 && colours.every((c: string) => /^#[0-9a-f]{6}$/.test(c)))
+  let known = 0, all = 0, highest = 0
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
+    if (!('battr' in c.head.sections)) continue
+    const a = c.u8('battr')
+    for (let i = 3; i < a.length; i += 4) { all++; if (a[i]) known++; if (a[i] > highest) highest = a[i] }
+  }
+  assert.ok(highest <= colours.length)
+  assert.ok(known > .02 * all && known < .6 * all, `${known} of ${all}`)
+})
 test('hedges, fences and walls leave the lanes free', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), cells = new Map<string, number[][]>(), wrong: string[] = []
   for (const l of index.lines) {

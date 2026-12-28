@@ -8,6 +8,7 @@ import shapely
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
+from .colours import Colours
 from .config import CHUNK
 from .geometry import cut
 
@@ -107,7 +108,8 @@ def read_buildings(args):
     Bridges are also part of LoD2, as solid blocks with the road running through
     them. Those are left out where we have a deck; those across the rails become a
     slab. Any other building across the rails is opened up to CLEARANCE above them."""
-    path, wanted, ox, oy, decks, tracks, rail_points = args
+    path, wanted, ox, oy, decks, tracks, rail_points, coloured = args
+    colours = Colours(*coloured)
     shapely.prepare(decks)
     shapely.prepare(tracks)
     out = collections.defaultdict(list)
@@ -145,6 +147,9 @@ def read_buildings(args):
         a = np.zeros((len(v), 4), np.uint8)
         a[:, 0], a[:, 1] = hashlib.md5(bid.encode()).digest()[0] % 16, np.where(kind == 3, 0, kind)
         a[:, 2] = np.minimum(255, (v[:, 2] - v[:, 2].min()) * 8)
+        if not bridge:
+            wall, roof = colours.of(base)
+            a[:, 3] = np.where((kind == 1) | (kind == 2), roof, wall)
         if not big:
             keep, where = np.unique(tri, return_inverse=True)
             out[home(v)].append((v[keep], where.reshape(-1, 3), a[keep]))

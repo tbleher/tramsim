@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
+import { COSTS, type Ground, type Spot } from '../model/walk.ts'
 import { barrierMeshes } from './barriers.ts'
 import { disposeFurniture, furniture } from './furniture.ts'
 import type { Index, ShopSign, StreetSign } from '../model/format.ts'
@@ -26,6 +27,7 @@ interface Chunk {
   shops?: ShopSign[]; boards?: ShopSigns
   things?: Float32Array; small?: THREE.Group
   map?: ImageBitmap; mapAsked?: boolean
+  terrain?: THREE.BufferAttribute; deck?: Mesh; cost?: (cost: Uint8Array) => void
 }
 
 export class World {
@@ -67,6 +69,54 @@ export class World {
 
   /** The picture of a chunk for the small map, once it is there. */
   mapOf(cx: number, cy: number) { return this.chunks.get(`${cx}_${cy}`)?.map }
+
+  /** The ground around two places for the way on foot between them; parts that are not loaded count as pavement. */
+  async ground(a: Spot, b: Spot, margin = 60): Promise<Ground> {
+    const x0 = Math.floor(Math.min(a.x, b.x) - margin), y1 = Math.ceil(Math.max(a.y, b.y) + margin), s = this.index.chunk
+    const w = Math.ceil(Math.max(a.x, b.x) + margin) - x0, h = y1 - Math.floor(Math.min(a.y, b.y) - margin), cost = new Uint8Array(w * h).fill(COSTS.pavement)
+    await Promise.all([...this.chunks.values()].map(async c => {
+      if (c.state !== 'ready' || c.cx * s >= x0 + w || (c.cx + 1) * s <= x0 || c.cy * s >= y1 || (c.cy + 1) * s <= y1 - h) return
+      const part = await new Promise<Uint8Array | undefined>(done => { c.cost = done; this.post(c, { op: 'walk', key: c.key }); setTimeout(done, 3000) })
+      if (!part) return
+      const dx = c.cx * s - x0, dy = y1 - (c.cy + 1) * s
+      for (let r = Math.max(0, -dy); r < s && r + dy < h; r++) for (let i = Math.max(0, -dx); i < s && i + dx < w; i++) cost[(r + dy) * w + i + dx] = part[r * s + i]
+    }))
+    return { cost, w, h, x0, y1 }
+  }
+  /** The lights of the street lamps on the map around a place. */
+  lamps(x: number, y: number, r: number): { x: number; y: number; z: number }[] {
+    const out: { x: number; y: number; z: number }[] = []
+    for (const c of this.chunks.values()) {
+      const t = c.things
+      if (!t || !c.group || this.distance(c, x, y) > r) continue
+      for (let i = 0; i < t.length; i += 7) {
+        const kind = t[i + 3]
+        if (kind !== 0 && kind !== 1 && kind !== 8) continue
+        const a = t[i + 4] * Math.PI / 180, arm = kind === 1 ? 0 : t[i + 6], p = { x: c.cx * this.index.chunk + t[i] + Math.cos(a) * arm, y: c.cy * this.index.chunk - t[i + 2] + Math.sin(a) * arm, z: c.group.position.y + t[i + 1] + t[i + 5] }
+        if (Math.hypot(p.x - x, p.y - y) < r) out.push(p)
+      }
+    }
+    return out
+  }
+  /** Height of the ground, or of the bridge that is nearest to the height where one just was. */
+  height(x: number, y: number, last: number): number | undefined {
+    const s = this.index.chunk, c = this.chunks.get(`${Math.floor(x / s)}_${Math.floor(y / s)}`), base = c?.group?.position.y ?? 0
+    if (!c?.terrain) return
+    const n = Math.round(s / this.index.grid) + 1, u = x - c.cx * s, v = y - c.cy * s
+    const i = Math.min(n - 2, Math.floor(u / this.index.grid)), j = Math.min(n - 2, Math.floor(v / this.index.grid)), a = u / this.index.grid - i, b = v / this.index.grid - j, t = c.terrain
+    let best = base + (t.getY(j * n + i) * (1 - a) + t.getY(j * n + i + 1) * a) * (1 - b) + (t.getY((j + 1) * n + i) * (1 - a) + t.getY((j + 1) * n + i + 1) * a) * b
+    const p = c.deck?.pos, index = c.deck?.index
+    if (p && index) for (let k = 0; k < index.length; k += 3) {
+      const [A, B, C] = [3 * index[k], 3 * index[k + 1], 3 * index[k + 2]], z = -v
+      const d = (p[B + 2] - p[C + 2]) * (p[A] - p[C]) + (p[C] - p[B]) * (p[A + 2] - p[C + 2])
+      if (Math.abs(d) < 1e-6) continue
+      const l = ((p[B + 2] - p[C + 2]) * (u - p[C]) + (p[C] - p[B]) * (z - p[C + 2])) / d, m = ((p[C + 2] - p[A + 2]) * (u - p[C]) + (p[A] - p[C]) * (z - p[C + 2])) / d
+      if (l < 0 || m < 0 || l + m > 1) continue
+      const h = base + l * p[A + 1] + m * p[B + 1] + (1 - l - m) * p[C + 1]
+      if (Math.abs(h - last) < Math.abs(best - last)) best = h
+    }
+    return best
+  }
 
   private post(c: Chunk, m: Request) { this.workers[Math.abs(c.cx + c.cy) % 2].postMessage(m) }
 
@@ -144,11 +194,12 @@ export class World {
   private request(c: Chunk) {
     c.state = 'loading'
     const url = new URL(`${this.dir}c_${c.key}.bin?v=${this.index.version}`, document.baseURI).href
-    this.post(c, { op: 'load', key: c.key, url, size: this.index.chunk, grid: this.index.grid, q: this.index.q, kinds: this.index.kinds, season: this.season })
+    this.post(c, { op: 'load', key: c.key, url, size: this.index.chunk, grid: this.index.grid, q: this.index.q, kinds: this.index.kinds, colours: this.index.colours ?? [], season: this.season })
   }
 
   private receive(r: Reply) {
     const c = this.chunks.get(r.key)
+    if (r.op === 'walk') { c?.cost?.(r.cost); return }
     if (r.op === 'map') {
       if (!c?.mapAsked || c.map) r.image.close(); else c.map = r.image
       return
@@ -193,6 +244,8 @@ export class World {
     }
     add(d.terrain, c.ground, false, true)
     add(d.deck, c.ground, true, true)
+    c.terrain = new THREE.BufferAttribute(d.terrain.pos, 3)
+    c.deck = d.deck
     add(d.parapet, this.mat.stone, true, true)
     add(d.buildings, this.mat.building, true, true)
     add(d.rails, this.mat.rail, false, true)

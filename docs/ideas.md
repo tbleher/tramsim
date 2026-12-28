@@ -11,8 +11,7 @@ The first package, street lamps, marked crossings, shelters and street furniture
 
 - **Parked cars**: the city's data set `opendata_ruhver_parkseiten_line` has 14,371 sides of streets as lines, with the number of places (`angebot`) and the rule. Many
   objects to draw.
-- **Colours and storeys of buildings**: of 295,723 buildings in OSM 119,202 have `building:levels`, 33,028 `roof:colour`, 17,410 `building:colour`, 6,068
-  `building:material`. Windows at night could follow the storeys. They have to be matched with the LoD2 buildings.
+- **Storeys of buildings**: of 295,723 buildings in OSM 119,202 have `building:levels`. Windows at night could follow them. (Colours are built, `tools/tramdata/colours.py`.)
 - **Fields and allotments**: `landuse=farmland` 1,308, `allotments` 308, for the lines that leave the city.
 - **Landmarks**: `amenity=fountain` 723, `tourism=artwork` 972, `historic=memorial` 1,027, `railway=subway_entrance` 636, `building:part` 9,783.
 - **Masts of the overhead line**: `power=catenary_mast`, only 589, most would still be guessed.

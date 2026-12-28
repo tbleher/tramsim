@@ -1,6 +1,6 @@
 // The large map: the whole route with names, over rivers, lakes, parks and districts. It opens with a click on the small one.
 import { placeLabels, type Label } from './labels.ts'
-import { dot, drawArrow, drawScale, FONT, INK, pieces, PAPER, scaleLength, walk, type Here, type Part, type Point } from './minimap.ts'
+import { dot, drawArrow, drawWay, drawScale, FONT, INK, pieces, PAPER, scaleLength, walk, type Here, type Part, type Point } from './minimap.ts'
 
 /** Written by tools/make_places.py; UTM 32 metres. */
 interface Places { names: [name: string, rank: number, x: number, y: number][]; rivers: number[][]; water: number[][]; green: number[][] }
@@ -75,7 +75,7 @@ export class RouteMap {
     import('./places.json').then(m => { this.places = m.default as unknown as Places; this.stale = true }, () => { this.asked = false })
   }
 
-  draw({ me, vehicle, heading }: Here) {
+  draw({ me, way, vehicle, heading }: Here) {
     this.load()
     const { canvas, c } = this, ratio = Math.min(devicePixelRatio, 2), w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio)
     if (!w || !h || !this.parts.length) return
@@ -84,6 +84,7 @@ export class RouteMap {
     c.drawImage(this.ground, 0, 0)
     const { ox, oy, k } = this.at, at = (p: Point): [number, number] => [ox + p.x * k, oy - p.y * k]
     drawArrow(c, at(vehicle), heading, 1.25 * ratio)
+    if (way) drawWay(c, way.map(at), 1.2 * ratio)
     if (me) dot(c, at(me), 6 * ratio, '#ffc34d', 2.5 * ratio)
     const p = this.pointed, spot = p && this.stops[p.part]?.[p.stop]
     if (!p || !spot) return

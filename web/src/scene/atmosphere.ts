@@ -136,6 +136,17 @@ export class Atmosphere {
 
   centre(camera: THREE.Camera) { this.sky.position.copy(camera.position) }
 
+  /** For someone on foot, away from the way of the ride: the nearest lamps give light, and fade before others take over. */
+  around(x: number, y: number, mapped: { x: number; y: number; z: number }[]) {
+    if (!this.power) return
+    const near = [...mapped, ...this.lamps.filter(l => !l.real)].map(l => ({ l, d: Math.hypot(l.x - x, l.y - y) })).sort((a, b) => a.d - b.d), edge = Math.min(90, near[LIT]?.d ?? 90)
+    this.street.forEach((o, i) => {
+      const n = near[i]
+      if (!n) { o.intensity = 0; return }
+      o.position.set(n.l.x, n.l.z - .3, -n.l.y)
+      o.intensity = 130 * this.power * Math.min(1, Math.max(0, (edge - n.d) / 15))
+    })
+  }
   /** Moves sun and lamps along with the tram. */
   follow(s: number) {
     if (!this.power) return

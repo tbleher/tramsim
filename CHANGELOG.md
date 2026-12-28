@@ -2,8 +2,13 @@
 
 The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
 
+## 2026-12-29
+
+- Changing: one walks from one platform to the next, round houses and over crossings, while the old vehicle leaves. "Weg überspringen" skips it.
+
 ## 2026-12-28
 
+- Colours of walls and roofs from OpenStreetMap where it knows them.
 - Hedges, fences, walls, noise barriers and guard rails from OpenStreetMap near the lines.
 - Street lamps, shelters, benches, waste baskets, post boxes, bicycle stands and bollards from OpenStreetMap near the lines, zebra crossings and dashed fords on the road.
   Invented lamps only where none are mapped.

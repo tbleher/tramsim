@@ -1,15 +1,16 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
 import { parseChunk, unpack, type ChunkHead, type ShopSign, type StreetSign } from '../model/format.ts'
 import { barriers, type Barriers } from '../model/barriers.ts'
+import { COSTS, FENCE, WALL } from '../model/walk.ts'
 import { GREENS, type Season } from '../model/seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
   base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; signs?: StreetSign[]; shops?: ShopSign[]
 }
-export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; season: Season }
-  | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'drop'; key: string }
-export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string } | { op: 'paint'; key: string; px: number; image: ImageBitmap }
+export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; colours: string[]; season: Season }
+  | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'walk'; key: string } | { op: 'drop'; key: string }
+export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string } | { op: 'walk'; key: string; cost: Uint8Array } | { op: 'paint'; key: string; px: number; image: ImageBitmap }
   | { op: 'map'; key: string; image: ImageBitmap }
 
 const GROUND: Record<string, string> = {
@@ -29,14 +30,16 @@ const WALLS = ['#eee3c8', '#e8d6ae', '#f1ece0', '#e3cfa8', '#ead9c2', '#dcd6c8',
 const ROOFS = ['#b0654a', '#a65a42', '#b8705a', '#9c5a48', '#a8664f', '#8f5748', '#b26d50', '#7d6a63'].map(hex)
 const FLATS = ['#9a9890', '#a5a29a', '#8f8f8c', '#adaaa0'].map(hex)
 
-const grounds = new Map<string, { head: ChunkHead; kinds: string[]; size: number; roofs?: Float32Array }>()
+const grounds = new Map<string, { head: ChunkHead; kinds: string[]; size: number; roofs?: Float32Array; things?: Float32Array; fences?: Float32Array }>()
 
-function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array): Mesh {
+/** colours: those from the map, numbered from 1 in the last byte of attr; without one the tone chooses an invented colour. */
+function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array, colours: string[]): Mesh {
+  const known = colours.map(hex)
   const n = p.length / 3, pos = new Float32Array(3 * n), normal = new Float32Array(3 * n), color = new Uint8Array(3 * n)
   for (let i = 0; i < n; i++) {
     pos[3 * i] = p[3 * i] / q; pos[3 * i + 1] = p[3 * i + 2] / q; pos[3 * i + 2] = -p[3 * i + 1] / q
     const tone = attr[4 * i], kind = attr[4 * i + 1]
-    const c = kind === 0 ? WALLS[tone] : kind === 1 ? ROOFS[tone % 8] : FLATS[tone % 4]
+    const c = known[attr[4 * i + 3] - 1] ?? (kind === 0 ? WALLS[tone] : kind === 1 ? ROOFS[tone % 8] : FLATS[tone % 4])
     const shade = kind === 0 ? 0.72 + 0.28 * Math.min(1, attr[4 * i + 2] / 120) : 1      // darker towards the street
     for (let k = 0; k < 3; k++) color[3 * i + k] = c[k] * shade
   }
@@ -167,6 +170,60 @@ function map(key: string, px: number): ImageBitmap {
   return canvas.transferToImageBitmap()
 }
 
+/** How pleasant each square metre is to walk on, see model/walk.ts; from north to south. */
+function walkable(key: string): Uint8Array {
+  const g = grounds.get(key)!, { size, head, kinds } = g, canvas = new OffscreenCanvas(size, size), c = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+  const grey = (v: number) => `rgb(${v},${v},${v})`, colors = Object.fromEntries(Object.entries(COSTS).map(([k, v]) => [k, grey(v)]))
+  c.fillStyle = colors.pavement
+  c.fillRect(0, 0, size, size)
+  c.scale(.1, .1)
+  const { marking, ford, ...rest } = colors
+  draw(c, g, rest)
+  // paths go on across the road, and marked crossings are wider than their lines
+  draw(c, { head: { ...head, ground: head.ground.filter(l => kinds[l[0]] === 'path' && l[1]) }, kinds }, { path: grey(COSTS.path + 4) })
+  const line = kinds.indexOf('path')                    // as a plain line
+  const wide = (l: ChunkHead['ground'][0], width: number) => [line, width, ...l.slice(2)] as unknown as ChunkHead['ground'][0]
+  const crossings = head.ground.flatMap(l => {
+    if (kinds[l[0]] === 'ford') return [wide(l, 40)]
+    const [x1, y1, x2, y2, more] = (Array.isArray(l[2]) ? l[2] : l.slice(2)) as unknown as number[]
+    return kinds[l[0]] === 'marking' && more === undefined && Math.hypot(x2 - x1, y2 - y1) < 40 ? [wide(l, 12)] : []        // a stripe of a zebra
+  })
+  draw(c, { head: { ...head, ground: crossings }, kinds }, { path: marking ?? ford })
+  c.scale(10, 10)
+  const t = g.things ?? []
+  c.strokeStyle = grey(WALL)
+  for (let i = 0; i < t.length; i += 7) if (t[i + 3] === 2) {       // shelters
+    const a = t[i + 4] * Math.PI / 180, half = t[i + 5] / 2
+    c.lineWidth = t[i + 6] + .4
+    c.beginPath(); c.moveTo(t[i] - Math.sin(a) * half, size + t[i + 2] - Math.cos(a) * half); c.lineTo(t[i] + Math.sin(a) * half, size + t[i + 2] + Math.cos(a) * half); c.stroke()
+  }
+  c.strokeStyle = grey(FENCE)
+  c.lineWidth = 1.2
+  c.lineCap = 'butt'
+  const f = g.fences ?? []
+  c.beginPath()
+  for (let i = 0; i < f.length; i += 4) { c.moveTo(f[i], f[i + 1]); c.lineTo(f[i + 2], f[i + 3]) }
+  c.stroke()
+  const r = g.roofs ?? []
+  c.beginPath()
+  for (let i = 0; i < r.length; i += 6) { c.moveTo(r[i], r[i + 1]); c.lineTo(r[i + 2], r[i + 3]); c.lineTo(r[i + 4], r[i + 5]); c.closePath() }
+  c.fillStyle = c.strokeStyle = grey(WALL)
+  c.lineWidth = .8
+  c.fill()
+  c.stroke()
+  const d = c.getImageData(0, 0, size, size).data
+  return Uint8Array.from({ length: size * size }, (_, i) => d[4 * i])
+}
+function fenceLines(p: Int16Array, runs: number[], q: number, size: number): Float32Array {
+  const out: number[] = []
+  let at = 0
+  for (let r = 0; r < runs.length; r += 4) {
+    for (let i = at + 1; i < at + runs[r]; i++) out.push(p[3 * i - 3] / q, size - p[3 * i - 2] / q, p[3 * i] / q, size - p[3 * i + 1] / q)
+    at += runs[r]
+  }
+  return new Float32Array(out)
+}
+
 let grain: OffscreenCanvas
 function paint(key: string, px: number, season: Season): ImageBitmap {
   const colors = { ...GROUND, ...GREENS[season] }
@@ -202,10 +259,11 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
   const raw = has('things') ? c.i16('things') : undefined, things = raw && new Float32Array(raw.length)
   if (raw && things) for (let i = 0; i < raw.length; i += 7)
     things.set([raw[i] / m.q, raw[i + 2] / m.q, -raw[i + 1] / m.q, raw[i + 3], raw[i + 4], raw[i + 5] / 10, raw[i + 6] / 10], i)
+  Object.assign(grounds.get(m.key)!, { things: things?.slice(), fences: c.head.barriers && fenceLines(c.i16('barriers'), c.head.barriers, m.q, m.size) })
   return {
     base: c.head.base,
     terrain: terrain(c.i16('terrain'), m.size, m.grid),
-    buildings: has('bpos') ? buildings(m.q, c.i16('bpos'), c.u32('bidx'), c.u8('battr')) : undefined,
+    buildings: has('bpos') ? buildings(m.q, c.i16('bpos'), c.u32('bidx'), c.u8('battr'), m.colours) : undefined,
     deck: has('dpos') ? deck(m.q, m.size, c.i16('dpos'), c.u32('didx')) : undefined,
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
@@ -222,6 +280,7 @@ onmessage = async (e: MessageEvent<Request>) => {
   const m = e.data
   if (m.op === 'drop') grounds.delete(m.key)
   else if (m.op === 'paint') { if (grounds.has(m.key)) { const image = paint(m.key, m.px, m.season); send({ op: 'paint', key: m.key, px: m.px, image }, [image]) } }
+  else if (m.op === 'walk') { if (grounds.has(m.key)) { const cost = walkable(m.key); send({ op: 'walk', key: m.key, cost }, [cost.buffer as ArrayBuffer]) } }
   else if (m.op === 'map') { if (grounds.has(m.key)) { const image = map(m.key, m.px); send({ op: 'map', key: m.key, image }, [image]) } }
   else try { const data = await load(m); send({ op: 'load', key: m.key, data }, buffers(data)) }
   catch (err) { send({ op: 'load', key: m.key, error: String(err) }) }

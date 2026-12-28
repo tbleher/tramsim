@@ -171,6 +171,11 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
 - `tour` in `main.ts` is the connection being ridden. `change()` takes the passenger to the platform of the next vehicle
   (`platform`), which one sees arriving; its ride simply runs from the moment one gets there. Waiting before the start of that ride
   is left out, because the vehicle would stand on a stop that others still need.
+- The walk between two platforms (`setOff()`, `onFoot()`) happens while the ride before goes on, so that its vehicle leaves and the traffic stays as it is. `change()` follows at its end.
+  `web/src/model/walk.ts` (pure) finds the way (A*) on a picture of the ground with one byte per square metre, painted by `walkable()` in the chunk worker from ground, houses, fences and
+  shelters: paths, pavements and marked crossings are cheap, roads and tracks dear, walls nearly closed. Nothing is forbidden, so there always is a way.
+  One goes round the vehicle that one left, or waits until it is gone if that is quicker (`go`). Position and look are functions of the ride time, so pause, playing faster and going back work.
+  1.4 m/s, faster only if the next vehicle would be missed. If anything fails, one is on the next platform at once.
 - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
 - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
   jump at a change.
@@ -192,6 +197,12 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
   platform, planned in the traffic worker so that they agree with the trams one sees (shifted or late ones too). Three
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
   Larger and brighter than the real ones on purpose, and without the MVG logo.
+
+## Colours of buildings
+
+`tools/tramdata/colours.py`: `building:colour` and `roof:colour` from OSM, or else a colour that suits the material. `Colours.of()` finds the outline that covers half of a building of the
+city model, the smallest first, so that parts come before the whole. `colour()` tones them down; pure white, pink roofs and turquoise copper stand out too much otherwise.
+At most 255 colours are kept (`colours` in `index.json`), the rarer ones take the nearest. Buildings without one keep an invented tone (`buildings()` in `chunk-worker.ts`).
 
 ## Lamps, shelters and street furniture
 

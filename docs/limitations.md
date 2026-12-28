@@ -53,10 +53,11 @@ Ideas for more open data are in [ideas.md](ideas.md).
 
 ## Connections
 
+- **The walk between two platforms stays above ground**: there are no underpasses, stairs or lifts, so in Moosach it leads across the railway. One does not wait for traffic, and no one reacts.
+- **At the end of the walk other vehicles may jump**, as the traffic is planned anew for the next ride. A link in an error report leads to the vehicle before the walk.
 - **Only trams and buses of the game**: no U-Bahn, no S-Bahn. Real connections are often faster.
 - **Only stops**, no addresses or places, and at most three changes.
-- **Walks are not shown**: the passenger jumps to the next platform, and the clock moves on by the estimated time. The walk is
-  estimated from the distance as the crow flies, so a river or a railway in between is not noticed.
+- **The time for a walk is estimated** when connections are searched: 1.3 times the distance as the crow flies, at 1.2 m/s. The walk itself may take a little longer or shorter.
 - **At a change some other trams and buses may jump**, because the traffic is planned anew.
 
 ## Traffic lights and signs
@@ -77,6 +78,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
 
 ## City and light
 
+- **Most colours of buildings are invented**: OpenStreetMap knows them for a small part only. The known ones are toned down, reddish roofs towards tiles and green ones towards copper.
 - **Buildings have no textures**, and the lit windows at night are a regular grid; the data has none.
 - **Shop names hang where a shop is mapped, not where its real sign is**: on the nearest free facade, all in the same
   style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is

@@ -5,7 +5,7 @@ import type { Track } from '../model/ride.ts'
 export type Point = { x: number; y: number }
 /** A piece of a ride on the map; stops are places along the track, names theirs. */
 export interface Part { track: Track; from: number; to: number; line: string; color: string; stops: number[]; names: string[] }
-export interface Here { me?: Point; vehicle: Point; heading: number }     // me: the passenger, when not on board
+export interface Here { me?: Point; way?: Point[]; vehicle: Point; heading: number }     // me: the passenger, when not on board
 
 export const AROUND = 900             // m from edge to edge; the city is loaded a little further than the corners
 export const INK = '#10202f', PAPER = '#ece9e2', FONT = '"Ubuntu", "Segoe UI", system-ui, sans-serif'
@@ -41,6 +41,19 @@ export function walk(c: C, a: [number, number], b: [number, number], ratio: numb
   c.lineWidth = 2.5 * ratio
   c.strokeStyle = INK
   c.stroke()
+  c.setLineDash([])
+}
+/** The rest of the way on foot, dotted. */
+export function drawWay(c: CanvasRenderingContext2D, way: [number, number][], ratio: number) {
+  c.beginPath()
+  way.forEach(([x, y], i) => { if (i) c.lineTo(x, y); else c.moveTo(x, y) })
+  c.lineCap = c.lineJoin = 'round'
+  for (const [width, color] of [[6, INK], [3.5, AMBER]] as const) {
+    c.setLineDash([.1, 7 * ratio])
+    c.lineWidth = width * ratio
+    c.strokeStyle = color
+    c.stroke()
+  }
   c.setLineDash([])
 }
 export function drawArrow(c: C, [x, y]: [number, number], heading: number, scale: number) {
@@ -100,7 +113,7 @@ export class Minimap {
     })
   }
 
-  draw({ me, vehicle, heading }: Here) {
+  draw({ me, way, vehicle, heading }: Here) {
     const { c, canvas, size } = this, ratio = Math.min(devicePixelRatio, 2), w = Math.round(canvas.clientWidth * ratio)
     if (!w) return
     if (canvas.width !== w) canvas.width = canvas.height = w
@@ -126,12 +139,13 @@ export class Minimap {
       c.stroke(path)
       c.setTransform(1, 0, 0, 1, 0, 0)
     }
-    this.parts.forEach((p, i) => { if (i) walk(c, at(this.parts[i - 1].track.point(this.parts[i - 1].to)), at(p.track.point(p.from)), ratio) })
+    this.parts.forEach((p, i) => { if (i && !way) walk(c, at(this.parts[i - 1].track.point(this.parts[i - 1].to)), at(p.track.point(p.from)), ratio) })
     this.parts.forEach((_, i) => stroke(this.paths[i], 6, INK))
     this.parts.forEach((p, i) => stroke(this.paths[i], 4, p.color))
     for (const p of this.parts) p.stops.forEach((s, i) => dot(c, at(p.track.point(s)), (i === 0 || i === p.stops.length - 1 ? 4.5 : 3) * ratio, '#fff', 1.5 * ratio))
 
     drawArrow(c, at(vehicle), heading, ratio)
+    if (way) drawWay(c, way.map(at), ratio)
     if (me) dot(c, at(me), 5 * ratio, AMBER, 2.5 * ratio)
     // where one changes, once it comes into view
     c.font = `bold ${12 * ratio}px ${FONT}`
