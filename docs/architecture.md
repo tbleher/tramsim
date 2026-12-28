@@ -37,6 +37,8 @@ can be tested without a browser.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes about 20 minutes without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
+- `npm run dev` takes the data straight from the disk (`freshData` in `web/vite.config.js`): Vite itself only knows the files that were there when it
+  started, and answers with the start page for new ones.
 - The build writes to `web/public/data.new` and swaps at the end. Check its exit code, not only its output.
 - The terrain is processed tile by tile and OSM is queried in strips, to keep memory and queries small.
 - Downloads are checked for full length; a short file must never stay in the `raw/` cache.
