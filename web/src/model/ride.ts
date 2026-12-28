@@ -8,6 +8,7 @@ export interface LineData {
   bus?: boolean             // drives on the road; without it: a tram
   mini?: boolean            // a very small bus of 8 m
   solo?: boolean            // a bus of 12 m without a joint
+  regional?: boolean        // a bus of the MVV regional lines, in other colours
   path: number[]            // x, y, height triples in local metres
   stops: Stop[]
   beyond?: boolean          // the vehicle goes on from the last stop, outside the built route

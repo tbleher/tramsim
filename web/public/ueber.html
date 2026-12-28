@@ -22,7 +22,7 @@ dt { margin-top: 1rem; font-weight: 700; } dd { margin: .15rem 0 0; }
 <p>Du steigst in eine Münchner Tram oder einen Bus und fährst durch ein 3D-Modell der Stadt mit: beim Fahrer, auf einem Sitzplatz oder von außen
 gesehen. Gewinnen kann man nichts, und lenken musst du auch nicht. Es geht ums Mitfahren und Schauen.</p>
 <p>Niemand hat dieses München von Hand gebaut. Ein Programm hat es aus öffentlich zugänglichen Daten zusammengesetzt: amtlichen Vermessungen,
-einer freien Landkarte und dem Fahrplan der MVG. Wo die Daten nichts verraten, musste geraten werden. Was echt ist und was nicht, steht hier.</p>
+einer freien Landkarte und den Fahrplänen von MVG und MVV. Wo die Daten nichts verraten, musste geraten werden. Was echt ist und was nicht, steht hier.</p>
 
 <figure><img src="bilder/tram.jpg" width="960" height="540" alt="Eine blaue Tram fährt an Häusern und Bäumen vorbei">
 <figcaption>Linie 19 kurz vor dem Maxmonument. Häuser und Gleise stehen am richtigen Ort, die Hausfarben sind erfunden.</figcaption></figure>
@@ -32,8 +32,8 @@ einer freien Landkarte und dem Fahrplan der MVG. Wo die Daten nichts verraten, m
 <li><b>Häuser:</b> Lage, Höhe und Dachform stammen aus der amtlichen Vermessung.</li>
 <li><b>Gelände:</b> Auch Hügel, Böschungen und das Isartal sind vermessen.</li>
 <li><b>Straßen, Gleise, Wege und Parks</b> kommen aus der freien Landkarte OpenStreetMap, ebenso Straßennamen, Läden und viele einzelne Bäume.</li>
-<li><b>Linien, Haltestellen und Abfahrtszeiten</b> kommen aus dem Fahrplan der MVG. Dabei sind alle 13 Tramlinien des Tages, die 4 Nachttrams und
-93 Buslinien. Montag bis Sonntag und Feiertage haben ihre eigenen Zeiten.</li>
+<li><b>Linien, Haltestellen und Abfahrtszeiten</b> kommen aus den Fahrplänen von MVG und MVV. Dabei sind alle 13 Tramlinien des Tages, die 4 Nachttrams,
+93 Buslinien der MVG und 9 Regionalbuslinien, die nach Dachau, Germering, Puchheim und Unterföhring fahren. Montag bis Sonntag und Feiertage haben ihre eigenen Zeiten.</li>
 <li><b>Sonne:</b> Sie steht so am Himmel, wie es in München zu Tageszeit und Jahreszeit passt. Entsprechend fallen die Schatten, und es wird passend dunkel.</li>
 </ul>
 
@@ -57,7 +57,7 @@ Haltestellen sind größer als in Wirklichkeit, damit man sie lesen kann.</li>
 <ul>
 <li><b>Farben, Fenster und Straßenlaternen</b> stehen nicht in den Daten und sind erfunden.</li>
 <li><b>Fahrzeuge:</b> Alle Trams sind blaue Wagen der älteren Baureihe P, obwohl heute meist modernere fahren. Die Busse sind allgemeine Modelle in
-drei Längen, keine bestimmte Marke.</li>
+drei Längen, keine bestimmte Marke. Auch die Farben der Regionalbusse sind erfunden.</li>
 <li><b>Autos, Fußgänger, Fahrgäste, Wetter und Geräusche</b> gibt es nicht. Auch U-Bahn und S-Bahn fehlen.</li>
 <li><b>Verspätungen, Umleitungen und Baustellen</b> kommen nicht vor. Gezeigt wird eine gewöhnliche Woche, nicht der heutige Betrieb.</li>
 </ul>
@@ -84,6 +84,8 @@ Diese Karte wird von Freiwilligen gepflegt. Fehlt dort ein Laden oder ein Baum, 
 <dd>Linien, Haltestellen und Fahrplan, von <a href="https://opendata.muenchen.de/dataset/mvg-fahrplandaten-solldaten">Open Data München</a> (Daten verändert), Lizenz
 <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a></dd>
 </dl>
+<p>Der Fahrplan der Regionalbusse kommt vom <a href="https://www.mvv-muenchen.de/fahrplanauskunft/fuer-entwickler/opendata/index.html">Münchner Verkehrs- und Tarifverbund (MVV)</a>
+(Daten verändert), Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>.</p>
 <p>Die Daten wurden im Dezember 2026 heruntergeladen; manches in der Stadt kann sich seit der Vermessung verändert haben. Alle Einzelheiten stehen unter <a href="lizenzen.html">Quellen und Lizenzen</a>.</p>
 
 <h2>Der Quellcode</h2>
@@ -94,7 +96,7 @@ funktioniert, Fehler melden oder das Spiel selbst weiterbauen.</p>
 <p>Das Spiel merkt sich nur in deinem Browser, welche Linie du zuletzt gewählt hast und ob die kleine Karte an ist. Es gibt keine Anmeldung und keine Werbung.
 Erst wenn du auf „Street View“ tippst, öffnet sich Google Maps und erfährt die Stelle, an der du gerade bist.</p>
 
-<p class="small">Dies ist ein privates Projekt. Es steht in keiner Verbindung zur MVG oder zu den anderen genannten Anbietern und wird von ihnen nicht unterstützt.</p>
+<p class="small">Dies ist ein privates Projekt. Es steht in keiner Verbindung zu MVG, MVV oder den anderen genannten Anbietern und wird von ihnen nicht unterstützt.</p>
 <p><a href="./">Zurück zum Spiel</a></p>
 </body>
 </html>

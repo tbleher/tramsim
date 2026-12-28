@@ -1,7 +1,7 @@
 # Mit Bus und Tram durch München
 
 Ride Munich's trams and buses through a 3D model of the city, in the browser. The city is made entirely from open data: surveyed buildings and terrain,
-OpenStreetMap, and the timetable of the MVG.
+OpenStreetMap, and the timetables of MVG and MVV.
 
 **[Play it: spiele.fam-bleher.de/tram](https://spiele.fam-bleher.de/tram/)** (in German)
 
@@ -11,14 +11,14 @@ OpenStreetMap, and the timetable of the MVG.
 |---|---|
 | ![View from the driver's cab, with the next stops and a small map](docs/images/cab.jpg) | ![An articulated bus turns at dusk](docs/images/bus.jpg) |
 
-- All 13 day tram lines, 4 night trams and 93 bus lines, with the departures of a typical week
+- All 13 day tram lines, 4 night trams, 93 city bus lines and 9 regional ones around Munich, with the departures of a typical week
 - Connections from stop to stop, with changes
 - Other trams and buses on their way by the timetable, departure displays, traffic lights
 - Sun, shadows and lamps by time of day and season
 - Views from the cab, from a seat and from outside
 
 What is real, what is guessed and what is missing is explained [for players](https://spiele.fam-bleher.de/tram/ueber.html) (in German) and
-[in detail](docs/limitations.md). This is a private project without any connection to the MVG or the other sources of data.
+[in detail](docs/limitations.md). This is a private project without any connection to MVG, MVV or the other sources of data.
 
 ## Run it on your computer
 
@@ -94,6 +94,7 @@ The repository contains no city data; the build downloads it from the publishers
 |---|---|---|
 | Buildings (LoD2), terrain (DGM1): Bayerische Vermessungsverwaltung | CC BY 4.0 | [product list](https://geodaten.bayern.de/opengeodata/json/opengeodata_datensaetze.json) (`produkt_lizenz`), [FAQ](https://www.geodaten.bayern.de/odd/m/3/html/faq.html) |
 | Timetable: MVG | CC BY 4.0 | [Open Data München](https://opendata.muenchen.de/dataset/mvg-fahrplandaten-solldaten) |
+| Timetable of the regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV) | CC BY 4.0 | [MVV open data](https://www.mvv-muenchen.de/fahrplanauskunft/fuer-entwickler/opendata/index.html) (2026-12-28) |
 | Map: OpenStreetMap contributors | ODbL 1.0 | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | three.js | MIT | `web/public/lizenzen.html` |
 | Noto Sans (sign letters) | SIL OFL 1.1 | [`signfont.LICENSE.txt`](web/src/scene/signfont.LICENSE.txt) |

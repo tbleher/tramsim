@@ -27,6 +27,13 @@ const C = {
   blue: '#2c66ad', roof: '#d9dde0', band: '#1c2227', rubber: '#1d2023', dark: '#26292c', bellows: '#34373a', steel: '#8f979b', floor: '#565d63',
   inside: '#d3d6d6', ceiling: '#e4e5e1', seat: '#28508c', shell: '#6d767c', pole: '#e2b32c', dash: '#2a2e31', red: '#c2261c', amber: '#ff9d1e', lamp: '#fff7dc', well: '#15171a',
 }
+// The colours of the regional buses are invented: many companies drive them.
+const COATS = { city: { low: C.blue, high: C.blue }, regional: { low: '#0c6a68', high: '#e6e8e4' } }
+let coat = COATS.city             // of the bus being modelled
+function painted<T>(regional: boolean, make: () => T): T {
+  coat = regional ? COATS.regional : COATS.city
+  try { return make() } finally { coat = COATS.city }
+}
 const DOOR = { low: .38, high: 2.36 }
 interface Side { from: number; to: number; wheels: number[]; doors: [number, number][]; windows: [number, number][] }
 const FRONT = { from: -NOSE + ROUND, to: JOINT - GAP, wheels: [0, WHEELBASE] }
@@ -73,7 +80,7 @@ function side(dir: 1 | -1, o: Side, skin: Kit, room: Kit, panes: Kit) {
     }
     s.lineTo(b, SKIRT); s.lineTo(b, SILL)
     return s
-  }, C.blue)
+  }, coat.low)
   for (let i = 0; i < cuts.length; i += 2) both(() => {
     const [a, b] = [cuts[i], cuts[i + 1]], s = new THREE.Shape()
     s.moveTo(a, SILL); s.lineTo(b, SILL); s.lineTo(b, HEAD); s.lineTo(a, HEAD)
@@ -85,7 +92,7 @@ function side(dir: 1 | -1, o: Side, skin: Kit, room: Kit, panes: Kit) {
     }
     return s
   }, C.band)
-  both(() => new THREE.Shape([[o.from, HEAD], [o.to, HEAD], [o.to, TOP - .12], [o.from, TOP - .12]].map(p => new THREE.Vector2(...p as [number, number]))), C.blue)
+  both(() => new THREE.Shape([[o.from, HEAD], [o.to, HEAD], [o.to, TOP - .12], [o.from, TOP - .12]].map(p => new THREE.Vector2(...p as [number, number]))), coat.high)
   for (const [a, b] of o.doors) {                             // two leaves of glass
     const m = (a + b) / 2, h = DOOR.high - DOOR.low
     for (const [p, q] of [[a, m], [m, b]]) {
@@ -166,7 +173,7 @@ function seats(room: Kit, dir: 1 | -1, z: number, h: number, wheels: number[]) {
 
 function corner(x: number, z: number, skin: Kit) {
   const s = Math.sign(x)
-  for (const [y0, y1, color] of [[SKIRT, SILL, C.blue], [SILL, HEAD, C.band], [HEAD, TOP - .06, C.blue]] as const)
+  for (const [y0, y1, color] of [[SKIRT, SILL, coat.low], [SILL, HEAD, C.band], [HEAD, TOP - .06, coat.high]] as const)
     skin.add(new THREE.CylinderGeometry(ROUND, ROUND, y1 - y0, 20).translate(x - s * ROUND, (y0 + y1) / 2, z), color)
 }
 
@@ -174,14 +181,15 @@ function corner(x: number, z: number, skin: Kit) {
 function cockpit(skin: Kit, room: Kit, panes: Kit, lamps: Kit) {
   const z = -NOSE
   // face: apron, windscreen, brow with the destination
-  for (const s of [-1, 1]) skin.add(new THREE.CylinderGeometry(ROUND, ROUND, SILL - SKIRT, 20).translate(s * (W - ROUND), (SILL + SKIRT) / 2, z + ROUND), C.blue)
+  for (const s of [-1, 1]) skin.add(new THREE.CylinderGeometry(ROUND, ROUND, SILL - SKIRT, 20).translate(s * (W - ROUND), (SILL + SKIRT) / 2, z + ROUND), coat.low)
   for (const s of [-1, 1]) skin.box(C.band, .05, HEAD - SILL, .06, s * (W - .04), (SILL + HEAD) / 2, z + ROUND - .02)
-  skin.box(C.blue, 2 * (W - ROUND), SILL - SKIRT, .05, 0, (SILL + SKIRT) / 2, z + .025)
+  skin.box(coat.low, 2 * (W - ROUND), SILL - SKIRT, .05, 0, (SILL + SKIRT) / 2, z + .025)
   panes.box('#ffffff', 2 * (W - .1), HEAD - SILL, .01, 0, (SILL + HEAD) / 2, z + .03)
   skin.box(C.rubber, 2 * (W - .1), .05, .05, 0, SILL, z + .02)
   skin.box(C.band, 2 * (W - .06), TOP - HEAD - .06, .3, 0, (TOP + HEAD) / 2 - .03, z + .17)
   skin.box(C.dark, 2 * (W - .2), .12, .08, 0, SKIRT + .04, z + .02)
   skin.box('#e9e9e4', .52, .11, .02, 0, .5, z - .01)            // plate without a number
+  if (coat !== COATS.city) skin.box(C.band, .006, .2, 1.36, W, 2.62, -.2)      // behind the letters of setLine(), unreadable on light paint
   for (const s of [-1, 1]) {
     skin.box(C.dark, .5, .2, .03, s * .85, .72, z - .002)
     lamps.disc(C.lamp, .075, .02, s * .98, .72, z - .02)
@@ -219,9 +227,9 @@ function cockpit(skin: Kit, room: Kit, panes: Kit, lamps: Kit) {
 /** The end wall at z. */
 function back(z: number, skin: Kit, lamps: Kit) {
   for (const s of [-1, 1]) corner(s * W, z - ROUND, skin)
-  skin.box(C.blue, 2 * (W - ROUND), 1.3, .05, 0, SKIRT + .65, z - .025)
+  skin.box(coat.low, 2 * (W - ROUND), 1.3, .05, 0, SKIRT + .65, z - .025)
   skin.box(C.band, 2 * (W - ROUND), HEAD - SKIRT - 1.3, .05, 0, (HEAD + SKIRT + 1.3) / 2, z - .025)
-  skin.box(C.blue, 2 * (W - ROUND), TOP - HEAD - .05, .05, 0, (TOP + HEAD) / 2 - .02, z - .025)
+  skin.box(coat.high, 2 * (W - ROUND), TOP - HEAD - .05, .05, 0, (TOP + HEAD) / 2 - .02, z - .025)
   for (let i = 0; i < 6; i++) skin.box(C.dark, 1.5, .03, .02, 0, .62 + i * .08, z + .005)
   for (const s of [-1, 1]) {
     lamps.box('#8e1a14', .12, .34, .02, s * 1.0, 1.1, z + .004)
@@ -331,7 +339,7 @@ function wheel(s: 1 | -1) {
 // a track belongs to one line, and a line has one kind of bus
 const trails = new WeakMap<Track, Trail>()
 const trailOf = (t: Track, size: Size) => { let v = trails.get(t); if (!v) trails.set(t, v = new Trail(t, size === 'solo' || size === 'mini' ? BASES[size] : WHEELBASE)); return v }
-const parts: { bodies: Partial<Record<Size, THREE.Group[]>>; wheels?: THREE.Mesh[] } = { bodies: {} }
+const parts: { bodies: Record<string, THREE.Group[]>; wheels?: THREE.Mesh[] } = { bodies: {} }
 
 /** Where the sections of a bus with its middle at s belong; without a joint it has a single section. */
 export function placeSections(sections: THREE.Object3D[], track: Track, s: number, size: Size) {
@@ -356,8 +364,9 @@ export class Bus implements Vehicle {
   private bellows?: Bellows
   private signs: THREE.Mesh[] = []
 
-  constructor(private size: Size = 'bus') {
-    const rigid = size === 'solo' || size === 'mini' ? size : null, shapes = parts.bodies[size] ??= rigid ? [rigidBody(rigid)] : [front(), rear()]
+  constructor(private size: Size = 'bus', regional = false) {
+    const rigid = size === 'solo' || size === 'mini' ? size : null, 
+      shapes = parts.bodies[`${size} ${regional}`] ??= painted(regional, () => rigid ? [rigidBody(rigid)] : [front(), rear()])
     this.sections = shapes.map(s => s.clone())                         // all buses share their shapes
     const axle = (z: number) => (parts.wheels ??= [wheel(-1), wheel(1)]).map((w, i) => { const o = w.clone(); o.position.set(i ? PIN : -PIN, 0, z); return o })
     this.steered = axle(0)
@@ -405,16 +414,16 @@ export class Bus implements Vehicle {
 }
 
 /** The two sections for the distance, and the buses of 12 and 8 m: coloured bands, and the windows on their own because they shine at night. */
-export function simpleBus() {
-  return [[-NOSE, JOINT], [-DRAWBAR, TAIL], [-NOSE, TAILS.solo], [-NOSE, TAILS.mini]].map(([from, to]) => {
+export function simpleBus(regional: boolean) {
+  return painted(regional, () => [[-NOSE, JOINT], [-DRAWBAR, TAIL], [-NOSE, TAILS.solo], [-NOSE, TAILS.mini]].map(([from, to]) => {
     const body = new Kit(), l = to - from, z = (from + to) / 2
     body.box(C.dark, 2 * W - .3, .4, l - .6, 0, .35, z)
-    body.box(C.blue, 2 * W, SILL - SKIRT - .1, l, 0, (SILL + SKIRT) / 2 + .05, z)
+    body.box(coat.low, 2 * W, SILL - SKIRT - .1, l, 0, (SILL + SKIRT) / 2 + .05, z)
     body.box(C.band, 2 * W - .04, HEAD - SILL, l, 0, (HEAD + SILL) / 2, z)
-    body.box(C.blue, 2 * W, TOP - HEAD, l, 0, (TOP + HEAD) / 2, z)
+    body.box(coat.high, 2 * W, TOP - HEAD, l, 0, (TOP + HEAD) / 2, z)
     body.box(C.roof, 2 * W - .2, .06, l - .2, 0, TOP + .02, z)
     return { body: body.mesh(matt).geometry, panes: new THREE.BoxGeometry(2 * W + .02, HEAD - SILL - .2, l - .9).translate(0, (HEAD + SILL) / 2, z) }
-  })
+  }))
 }
 
 type Spot = { x: number; y: number; z: number }

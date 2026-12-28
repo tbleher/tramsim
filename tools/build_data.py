@@ -6,7 +6,7 @@
     .venv/bin/python tools/build_data.py --route "19:Karlsplatz:Max-Weber-Platz"
 
 --route LINE:FROM:TO may be repeated. FROM/TO are matched against the start of
-the stop names in the MVG timetable; both directions are built. Without FROM and
+the stop names in the timetable; both directions are built. Without FROM and
 TO ("--route 19") the whole line is built.
 
 Downloads are cached in raw/. Output goes to web/public/data/:
@@ -28,7 +28,7 @@ from shapely.ops import unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
-from tramdata.config import BAYERN, BUS_LINES, CHUNK, CITY, DAY_LINES, GRID, MINI, NIGHT_LINES, OUT, Q, RAW, SOLO, TRACK_STEP, log
+from tramdata.config import BAYERN, BUS_LINES, CHUNK, CITY, DAY_LINES, GRID, MINI, NIGHT_LINES, OUT, Q, RAW, REGIONAL_LINES, SOLO, TRACK_STEP, log
 from tramdata.geometry import gauss, polygons
 from tramdata.downloads import download, overpass
 from tramdata.timetable import load_gtfs, timetable
@@ -144,7 +144,7 @@ def write_line(folder, ride, signals, heights, ox, oy):
     name = f"line_{line}_{d}.json"
     info = {"line": line, "color": trip["color"], "headsign": trip["headsign"], "file": name,
             "from": p["stops"][0]["name"], "to": p["stops"][-1]["name"], "minutes": round((p["stops"][-1]["arr"] - first) / 60),
-            **({"bus": True} if p.get("bus") else {}), **({"solo": True} if line in SOLO else {"mini": True} if line in MINI else {}),
+            **({"bus": True} if p.get("bus") else {}), **({"regional": True} if line in REGIONAL_LINES else {}), **({"solo": True} if line in SOLO else {"mini": True} if line in MINI else {}),
             "stops": [s["name"] for s in p["stops"]],
             "at": [[round(float(x - ox)), round(float(y - oy))] for x, y in (p["xy"][round(q / TRACK_STEP)] for q in p["s"][:len(p["stops"])])]}
     body = {**{k: v for k, v in info.items() if k != "at"}, "step": TRACK_STEP,
@@ -163,18 +163,20 @@ def write_line(folder, ride, signals, heights, ox, oy):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all day, night and bus lines)")
+    ap.add_argument("--route", action="append", help="LINE or LINE:FROM:TO, repeatable (default: all lines)")
     ap.add_argument("--radius", type=float, default=650, help="how far beside the track the city is built, in m")
     args = ap.parse_args()
-    routes = [r.split(":") for r in (args.route or [*DAY_LINES, *NIGHT_LINES, *BUS_LINES])]
+    routes = [r.split(":") for r in (args.route or [*DAY_LINES, *NIGHT_LINES, *BUS_LINES, *REGIONAL_LINES])]
     if any(len(r) not in (1, 3) for r in routes):
         ap.error("--route must look like 19 or 19:Karlsplatz:Max-Weber-Platz")
+
+    on_road = {*BUS_LINES, *REGIONAL_LINES}
 
     log("timetable")
     gtfs = load_gtfs({r[0] for r in routes})
     relations = overpass(f'[out:json][timeout:60];relation({CITY})["route"="tram"];out geom;', "routes")
     paths, ways = [], {}
-    wanted = [(line, d) for line, d in sorted(gtfs) if line in BUS_LINES]
+    wanted = [(line, d) for line, d in sorted(gtfs) if line in on_road]
     with cf.ProcessPoolExecutor(4) as ex:                    # finding the lanes takes long, and each line stands alone
         for key, way in zip(wanted, ex.map(bus_lane, [(gtfs[k], *k) for k in wanted])):
             ways[key] = way
@@ -182,7 +184,7 @@ def main():
         for (line, d), trip in sorted(gtfs.items()):
             if line == r[0]:
                 log(f"line {line} direction {d} to {trip['headsign']}")
-                if line in BUS_LINES:
+                if line in on_road:
                     if r[1:]:
                         ap.error("bus lines are only built in full")
                     paths.append((line, d, trip, ways[line, d]))

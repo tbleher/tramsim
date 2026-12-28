@@ -22,7 +22,7 @@ A direction such as `0b` is a variant: the same ends, but some stops are left ou
 | `q` | Units per metre of the positions in chunks (64) |
 | `kinds` | Kinds of ground, in the order in which they are painted |
 | `cell` | Edge of the squares in `cells` (500 m) |
-| `lines` | One entry per ride: `line`, `color`, `headsign`, `file`, `times`, `from`, `to`, `minutes`, `stops` (names), `at` (their places), `cells` (squares the way runs through); `bus`, and `solo` or `mini` for shorter buses |
+| `lines` | One entry per ride: `line`, `color`, `headsign`, `file`, `times`, `from`, `to`, `minutes`, `stops` (names), `at` (their places), `cells` (squares the way runs through); `bus`, `solo` or `mini` for shorter buses, `regional` for those of the MVV |
 | `chunks` | `[cx, cy, bytes]` |
 
 ## line_*.json

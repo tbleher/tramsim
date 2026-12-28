@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 RAW, OUT = ROOT / "raw", ROOT / "web/public/data"
 BAYERN = "https://download1.bayernwolke.de/a"
 GTFS_URL = "https://www.mvg.de/static/gtfs/google_transit.zip"
+REGIONAL_URL = "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/mvv_shape_gtfs.zip"      # the one with the ways of the lines
 OVERPASS = "https://overpass-api.de/api/interpreter"
 UA = {"User-Agent": "tram-data-builder/1.0"}
 
@@ -22,9 +23,11 @@ BUS_LINES = ("50 51 52 53 54 55 56 57 59 60 62 63 64 100 101 130 132 133 134 135
              "149 150 151 153 154 155 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 "
              "178 180 181 182 183 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 X36 X80 O7 "
              "N40 N41 N43 N44 N45 N71 N72 N74 N75 N76 N77 N78 N79 N80 N81").split()
+# Regional buses, which only the timetable of the transport association (MVV) knows. Keep them last.
+REGIONAL_LINES = "232 233 710 830 851 854 857 858 859".split()
 # 12 m buses run on the lines that come every 20 minutes at best; those that come every 10 minutes at busy times have 18 m buses.
 # Lines 135 and 158 have very small buses with 12 seats, 8 m long.
-SOLO = {*"134 136 140 144 149 157 159 165 167 170 171 174 176 178 182 186 187 188 189 190 191 194 196 198 199 X80 O7".split(), *(l for l in BUS_LINES if l.startswith("N"))}
+SOLO = {*"134 136 140 144 149 157 159 165 167 170 171 174 176 178 182 186 187 188 189 190 191 194 196 198 199 X80 O7 232 710 851 854 857 858 859".split(), *(l for l in BUS_LINES if l.startswith("N"))}
 MINI = {"135", "158"}
 # The most used course is the whole route, except where building sites or Sundays cut it short for most of the timetable.
 ENDS = {"163": {"Allach Bf. Ost", "Dessauerstraße"}, "178": {"Freimanner Hölzl", "Petuelring"}, "199": {"Berg am Laim", "Neubiberg, Campeon West"}}

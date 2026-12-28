@@ -16,7 +16,7 @@ import { walkTime, type Journey, type Leg } from './model/journeys.ts'
 import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
 import { metres, Planner } from './ui/planner.ts'
 import { Minimap, type Part } from './ui/minimap.ts'
-import { lengthOf, sizeOf, type Size } from './model/traffic.ts'
+import { lengthOf, sizeOf } from './model/traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './model/timetable.ts'
 import { AHEAD, World } from './scene/world.ts'
 
@@ -42,7 +42,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
-const buses: Partial<Record<Size, Bus>> = {}
+const buses: Record<string, Bus> = {}
 let vehicle: Vehicle = tram        // a bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
 const today = munichNow(), asked = new Date(params.get('date') ?? NaN), natural = isNaN(asked.getTime()) ? today.date : asked
@@ -120,7 +120,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
-    const next = data.bus ? buses[sizeOf(data)] ??= new Bus(sizeOf(data)) : tram
+    const next = data.bus ? buses[`${sizeOf(data)} ${!!data.regional}`] ??= new Bus(sizeOf(data), data.regional) : tram
     if (next !== vehicle) {
       vehicle = next
       scene.add(vehicle.root)
@@ -459,13 +459,13 @@ function lineButtons() {
     for (const b of tabs) b.setAttribute('aria-pressed', String(b.textContent === tab))
   }
   const number = $<HTMLInputElement>('number'), open = (tab: Group) => { number.value = ''; $('message').textContent = ''; show(names.filter(n => group(n) === tab), tab) }
-  const tabs = GROUPS.map(tab => {
+  const tabs = GROUPS.filter(tab => names.some(n => group(n) === tab)).map(tab => {
     const b = document.createElement('button')
     b.textContent = tab
+    if (tab === 'Metrobus') b.title = 'Metrobus und Expressbus'
     b.onclick = () => { open(tab); if (group(chosen) !== tab) choose(names.find(n => group(n) === tab)!) }
     return b
   })
-  tabs[1].title = 'Metrobus und Expressbus'
   $('groups').replaceChildren(...tabs)
   number.oninput = () => {
     if (!number.value.trim()) { choose(chosen); return open(group(chosen)) }

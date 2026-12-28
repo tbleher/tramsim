@@ -32,11 +32,14 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
 - **Four of the 97 bus lines are missing**: E162, E183, E185 and E220 are left out for now: they have only a few trips each.
+- **Only nine regional buses are built**, those with all their stops in the city that was there already (232, 233, 710, 830, 851, 854, 857, 858, 859). 18 more
+  have at least half of their stops there, about 70 others only touch it. The colours of these buses are invented, and their length follows the same rule as for the city buses.
+- **Line 233 only runs from Monday to Friday here**: on Saturdays it ends at another stop, Unterföhring station, which is not built.
 - **Line O7 (Giesing to the MVG Museum) runs every Sunday here**, really only on the second and fourth Sunday
   of a month. OSM names a club for old buses as one of its operators, so other buses may run there.
 - **Each line has one length of bus**: 18 m where buses come every 10 minutes at busy times, 12 m where they come every 20 minutes
   at best (134, 136, 140, 144, 149, 157, 159, 165, 167, 170, 171, 174, 176, 178,
-  182, 186 to 191, 194, 196, 198, 199, X80, O7 and the night buses), 8 m on lines 135 and 158.
+  182, 186 to 191, 194, 196, 198, 199, 232, 710, 851, 854, 857 to 859, X80, O7 and the night buses), 8 m on lines 135 and 158.
 - **Line 163 is only built between Allach and Dessauerstraße**; its trips to Krautheimstraße are cut short or missing,
   so that from Dessauerstraße only one or two are left on a Saturday or Sunday.
 - **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
@@ -44,7 +47,7 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
   and a little on others. N81 gets nearly ten minutes late: here it stops at all 53 stops, really only on request.
 - **Indicators go by the shape of the way**, because the data does not say where roads meet: a very tight bend of a road counts as a turn, and a
   slight turn without a traffic light is not signalled. Vehicles more than 110 m away show none.
-- **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 163, 167 and N41.
+- **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 163, 167, 851, 858 and N41.
 - **Each ride loads the routes and timetables of all lines near it** for the other vehicles, about 2.3 MB, up to 5 MB on long rides through
   the middle of the city. What has been loaded is used again for the next rides.
 - **A bus always has green**, also where a tram crosses at the same moment.

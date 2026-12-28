@@ -1,9 +1,9 @@
-"""The MVG timetable (GTFS): stops, typical weeks, trips and variants of a line."""
+"""The timetables (GTFS) of MVG and, for the regional buses, MVV: stops, typical weeks, trips and variants of a line."""
 import collections, csv, datetime, io, sys, zipfile
 
 import numpy as np
 
-from .config import BUS_LINES, ENDS, GTFS_URL, RAW, SWAPPED, TO_UTM, log
+from .config import BUS_LINES, ENDS, GTFS_URL, RAW, REGIONAL_LINES, REGIONAL_URL, SWAPPED, TO_UTM, log
 from .downloads import download
 
 
@@ -12,17 +12,41 @@ def secs(t):
     return h * 3600 + m * 60 + s
 
 
+def rows_of(path):
+    z = zipfile.ZipFile(path)
+    return lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
+
+
 def load_gtfs(lines):
+    """The lines wanted from both timetables, see read_feed()."""
+    regional = set(lines) & set(REGIONAL_LINES)
+    mvg = RAW / "gtfs/mvg.zip"
+    out = read_feed(download(GTFS_URL, mvg), set(lines) - regional) if set(lines) - regional else {}
+    if regional:
+        out.update(read_feed(download(REGIONAL_URL, RAW / "gtfs/mvv.zip"), regional, common_names(rows_of(download(GTFS_URL, mvg)))))
+    return out
+
+
+def common_names(rows):
+    """What MVG calls a stop, by the number of the platform and that of the whole stop. MVV uses the same numbers, but some other names."""
+    names, places = {}, collections.defaultdict(set)
+    for s in rows("stops.txt"):
+        names[s["stop_id"]] = s["stop_name"]
+        places[":".join(s["stop_id"].split(":")[:3])].add(s["stop_name"])
+    return {**{k: min(v) for k, v in places.items() if len(v) == 1}, **names}
+
+
+def read_feed(path, lines, called=None):
     """For each (line, direction): the trip on the most used shape nearest noon.
 
-    A direction like "0b" is a variant: the trips between the same ends that leave out some of the stops."""
-    z = zipfile.ZipFile(download(GTFS_URL, RAW / "gtfs/mvg.zip"))
-    rows = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), "utf-8-sig"))
-    routes = {r["route_id"]: r for r in rows("routes.txt")
-              if r["route_type"] in (("700", "702") if r["route_short_name"] in BUS_LINES else ("0", "900")) and r["route_short_name"] in lines}
+    A direction like "0b" is a variant: the trips between the same ends that leave out some of the stops.
+    called: names to use for stops in place of those in the timetable (for MVV)."""
+    rows, z = rows_of(path), zipfile.ZipFile(path)
+    kinds = lambda line: ("3",) if line in REGIONAL_LINES else ("700", "702") if line in BUS_LINES else ("0", "900")
+    routes = {r["route_id"]: r for r in rows("routes.txt") if r["route_short_name"] in lines and r["route_type"] in kinds(r["route_short_name"])}
     missing = set(lines) - {r["route_short_name"] for r in routes.values()}
     if missing:
-        sys.exit(f"No such line in the MVG timetable: {', '.join(sorted(missing))}")
+        sys.exit(f"No such line in the timetable: {', '.join(sorted(missing))}")
     trips, use = {}, collections.defaultdict(collections.Counter)
     for t in rows("trips.txt"):
         if t["route_id"] in routes:
@@ -41,7 +65,9 @@ def load_gtfs(lines):
             if row[trip_] in trips:
                 times[row[trip_]].append((int(row[seq_]), sys.intern(row[stop_]), secs(row[arr_]), secs(row[dep_])))
     stops = {s["stop_id"]: s for s in rows("stops.txt")}
-    for a, b in SWAPPED:
+    for i, s in stops.items() if called else ():
+        s["stop_name"] = called.get(i) or called.get(":".join(i.split(":")[:3])) or s["stop_name"]
+    for a, b in () if called else SWAPPED:
         if a in stops and b in stops:
             for k in ("stop_lat", "stop_lon"):
                 stops[a][k], stops[b][k] = stops[b][k], stops[a][k]

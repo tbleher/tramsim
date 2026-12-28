@@ -11,7 +11,7 @@ from shapely.ops import substring, unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
-from .config import BUS_LINES, CITY, MINI, TO_GEO, TO_UTM, TRACK_STEP, log
+from .config import BUS_LINES, CITY, MINI, REGIONAL_LINES, TO_GEO, TO_UTM, TRACK_STEP, log
 from .geometry import gauss
 from .downloads import overpass
 from .track import stitch
@@ -52,9 +52,10 @@ def lanes_of(t):
 
 def bus_path(trip, line, variant=False):
     """Like make_path(), but in the lane of a bus. Also returns which points are on bridges, and the tunnels."""
-    refs = "|".join(BUS_LINES)
-    elements = overpass(f'[out:json][timeout:90];relation({CITY})["route"="bus"]["ref"~"^({refs})$"]["operator"~"Münchner Verkehrsgesellschaft"];'
-                        'out geom;way(r);out tags;', "buses")
+    regional = line in REGIONAL_LINES                        # driven by many companies
+    refs, whose = "|".join(REGIONAL_LINES if regional else BUS_LINES), '"network"~"Verkehrs- und Tarifverbund"' if regional else '"operator"~"Münchner Verkehrsgesellschaft"'
+    elements = overpass(f'[out:json][timeout:90];relation({CITY})["route"="bus"]["ref"~"^({refs})$"][{whose}];'
+                        'out geom;way(r);out tags;', "regional" if regional else "buses")
     tags = {e["id"]: e.get("tags", {}) for e in elements if e["type"] == "way"}
     routes = [l for r in elements if r["type"] == "relation" and r["tags"]["ref"] == line and (l := stitch(r)) is not None]
     shape, best = on_roads(with_ends(LineString(trip["shape"]), trip["stops"], routes, line), routes), (1e9, None)

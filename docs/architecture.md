@@ -32,8 +32,8 @@ can be tested without a browser.
 - Chunks are gzip files unpacked in the page, so the web server needs no configuration.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
-- Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`) and
-  93 bus lines (`BUS_LINES`). Keep buses last: tests and `#line=` count the rides.
+- Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`),
+  93 bus lines (`BUS_LINES`) and 9 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes about 20 minutes without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
@@ -124,6 +124,9 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
 - `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
   whose places are exchanged in the MVG data. `with_ends()` adds what the MVG shape lacks at its ends, from OSM; a shape that
   turns back on itself is replaced by the OSM route, or, if none fits as a whole, only the detour by the way of any line there (N40).
+- Regional buses (`REGIONAL_LINES`, `regional: true`) are not in the MVG timetable but in that of the transport association MVV: `load_gtfs()` reads both with
+  `read_feed()`. Take MVV's file with shapes, the usual one has none. The numbers of the stops are the same; where the names differ, MVG's are used (`common_names()`),
+  so that connections and displays see one stop. Their OSM routes are asked for separately, as many companies drive them. Colours: `COATS` in `bus.ts`, invented.
 - Length of the buses, by a rule of thumb from someone who knows the lines: lines that come at least every 10 minutes at best have long buses, those with 20
   minutes or more at best the shorter ones. Exceptions: 135 and 158 have very short buses with only 12 seats (`MINI`, `mini: true`; 8 m
   is a guess). They may turn more tightly (`MINI_RADIUS`), as in the small loop at Campingplatz Thalkirchen.
@@ -205,7 +208,7 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
 - `web/public/ueber.html` explains the game to its users in plain German: what is real, guessed, invented or missing. Keep it true when
   something changes (number of lines, new guesses, what the browser stores). Its pictures in `web/public/bilder` are taken from the game.
 - Start page: `lineButtons()` in `main.ts` shows one group of lines at a time (`web/src/model/linegroups.ts`: Tram, Metrobus with the express buses,
-  Stadtbus, Nacht) or those that fit the number typed. The line chosen last is kept in `localStorage` (`linie`).
+  Stadtbus, Regional, Nacht; only those with lines) or those that fit the number typed. The line chosen last is kept in `localStorage` (`linie`).
 - Small map (`web/src/ui/minimap.ts`), button "Karte" or key M, on at first; a choice is kept in `localStorage` (`karte`). North is up.
   - Surroundings: 900 m wide, pictures of the chunks painted by `chunk-worker.ts` (`map()`) from the ground shapes and the roof triangles
     already loaded, only while the map is on. A click switches to the whole route: no city there, only the lines from stop to stop.

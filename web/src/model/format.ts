@@ -4,7 +4,7 @@ export interface Index {
   version: string
   origin: [east: number, north: number]     // UTM 32 position of the local zero point
   chunk: number; cell: number; grid: number; q: number; kinds: string[]
-  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; cells: number[]; bus?: boolean; solo?: boolean; mini?: boolean }[]
+  lines: { line: string; color: string; headsign: string; file: string; times: string; from: string; to: string; minutes: number; stops: string[]; at: [x: number, y: number][]; cells: number[]; bus?: boolean; solo?: boolean; mini?: boolean; regional?: boolean }[]
   chunks: [number, number, number][]
 }
 // cells: x, y, x, y, ... of the squares of `cell` metres that the line runs through
