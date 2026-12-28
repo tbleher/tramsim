@@ -41,6 +41,7 @@ from tramdata.bridges import Bridges
 from tramdata.buildings import CELL, cells, read_buildings, tile_bridges
 from tramdata.streetsigns import crossings, nearby, street_signs
 from tramdata.shops import SHOP_REACH, shop_signs, shops
+from tramdata.barriers import barriers, by_chunk, load_barriers, sections
 from tramdata.furniture import crossing_marks, furniture, lamps_beside, load_furniture, section
 from tramdata.signals import TRAM_FRONT, car_lights, signal_nodes, tram_signals
 from tramdata.chunks import flat_mesh, ground_layers, rel, write_chunk
@@ -268,6 +269,8 @@ def main():
     standing = furniture(elements, osm, ways, list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]])
     log(f"{len(standing)} lamps, shelters, benches and so on near the lines; crossings marked: {dict(n)}")
 
+    fences, whose, looks = barriers(load_barriers(area), osm, ways, list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]])
+    log(f"{len(fences)} pieces of {len(set(whose.tolist()))} hedges, fences and walls")
     tree = STRtree([s[3] for s in shapes])
 
     rails = rail_pieces(osm["tram"], surface, ox, oy)
@@ -277,8 +280,9 @@ def main():
     found = crossings(osm["named"], ways)
     nodes = [n for n in signals if ways.dwithin(Point(n[:2]), 60)]        # much faster than the distance: only looks nearby
     places = [p for p in shops() if ways.dwithin(Point(p[0]), SHOP_REACH + 45)]
+    spots = [t[1:3] for t in standing] + ((fences[:, :2] + fences[:, 2:]) / 2).tolist()
     with cf.ProcessPoolExecutor(4) as ex:
-        walls, houses, taken = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25, [t[1:3] for t in standing]) for f in files])))
+        walls, houses, taken = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25, spots) for f in files])))
     log(f"{len(walls)} buildings near crossings")
     taken = set(taken)                     # the city model has these roofs already
     things = collections.defaultdict(list)
@@ -287,7 +291,9 @@ def main():
         if i not in taken and key in wanted and math.isfinite(z):
             things[key].append((kind, x - ox, y - oy, z, *rest))
     lamps = [t for ts in things.values() for t in ts]
-    log(f"{len(lamps)} of them kept, {len(taken)} stand in buildings")
+    outside = np.array([i not in taken for i in range(len(standing), len(spots))], bool)
+    fences = by_chunk(fences[outside], whose[outside], looks, surface, ox, oy)
+    log(f"{len(lamps)} lamps and so on kept, {len(taken)} things and pieces of fences stand in buildings")
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
     rails_all = unary_union([l for l, _ in osm["tram"]])
     shapely.prepare(rails_all)
@@ -340,9 +346,13 @@ def main():
             sec["trees"] = np.column_stack([rel(a[:, :3], cx, cy, base), np.round(a[:, 3] * Q).astype("<i2")]).astype("<i2")
         if t := things.get((cx, cy)):
             sec["things"] = section(t, cx, cy, base)
+        if t := fences.get((cx, cy)):
+            sec["barriers"], barred = sections(t, cx, cy, base)
 
         sec.update(deck_sections(bridges, terrain, cx, cy, ox, oy, base))
         head = {"base": base, "runs": [len(r) for r in runs], "ground": ground_layers(shapes, tree, cx, cy, ox, oy)}
+        if "barriers" in sec:
+            head["barriers"] = barred
         if s := signs.get((cx, cy)):
             head["signs"] = [[round(x, 2), round(y, 2), round(z - base, 2), plates] for x, y, z, plates in s]
         if s := boards.get((cx, cy)):

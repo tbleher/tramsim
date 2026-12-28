@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
+import { barrierMeshes } from './barriers.ts'
 import { disposeFurniture, furniture } from './furniture.ts'
 import type { Index, ShopSign, StreetSign } from '../model/format.ts'
 import { treeLook, type Season } from '../model/seasons.ts'
@@ -143,7 +144,7 @@ export class World {
   private request(c: Chunk) {
     c.state = 'loading'
     const url = new URL(`${this.dir}c_${c.key}.bin?v=${this.index.version}`, document.baseURI).href
-    this.post(c, { op: 'load', key: c.key, url, size: this.index.chunk, grid: this.index.grid, q: this.index.q, kinds: this.index.kinds })
+    this.post(c, { op: 'load', key: c.key, url, size: this.index.chunk, grid: this.index.grid, q: this.index.q, kinds: this.index.kinds, season: this.season })
   }
 
   private receive(r: Reply) {
@@ -221,6 +222,7 @@ export class World {
         g.add(o)
       }
     }
+    if (d.barriers) g.add(...barrierMeshes(d.barriers))
     if (d.things) g.add(furniture(d.things, false))
     c.things = d.things
     c.names = d.signs

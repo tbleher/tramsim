@@ -85,6 +85,8 @@ Ideas for more open data are in [ideas.md](ideas.md).
   arm of the mapped ones are guessed where the map says nothing, and the arm always points to the nearest road.
 - **Shelters and street furniture only as far as they are mapped**, all of one simple type each and within 70 m of a line. Shelters mapped as a point without outline are missing, as are
   all that would stand in the lane of a vehicle. Which way a bench looks is mostly guessed, and the bicycles are invented.
+- **Hedges, fences and walls only as far as they are mapped**, within 90 m of a line. Most fences have no type in the data: then wire mesh, bars or pickets are drawn at random. Most
+  heights are guessed. Gates are not drawn; where a road or path goes through there is a gap.
 - **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
   snow. The timetable is the same in every season.
 - No weather, no cars, no pedestrians, no sound.

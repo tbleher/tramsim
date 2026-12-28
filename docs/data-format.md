@@ -53,6 +53,7 @@ All numbers are little-endian. `sections` in the JSON maps each name to `[offset
 | `bpos`, `bidx`, `battr` | int16, uint32, uint8 | Buildings: corners, triangles, and four bytes per corner: colour (0 to 15), kind (0 wall, 1 and 2 sloping and flat roof), height above the foot in 1/8 m (at most 255), unused |
 | `rail` | int16 | Middle of the tracks; `runs` in the JSON gives the number of points of each piece |
 | `trees` | int16 | x, y, z and height |
+| `barriers` | int16 | Points of the hedges, fences and walls, on the ground; `barriers` in the JSON has four numbers for each of them: number of points, kind (`tools/tramdata/barriers.py`), height and thickness in cm |
 | `things` | int16 | Lamps, shelters, benches and so on, seven numbers each: x, y, z, kind, direction in degrees from east, and two sizes in dm; see `furniture()` in `tools/tramdata/furniture.py` |
 | `dpos`, `didx` | int16, uint32 | Surfaces of bridges |
 | `dedge` | int16 | Pairs of points between which a parapet stands |

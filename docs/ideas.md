@@ -5,11 +5,10 @@ What else could make the city more real, looked up on 2026-12-28. Nothing in the
 Numbers from OpenStreetMap (OSM) are for the rectangle 48.05–48.26 N, 11.36–11.72 E, not only for the surroundings of the lines.
 Measure the frame rate after each step, above all on phones.
 
-The first package, street lamps, marked crossings, shelters and street furniture, is built (`tools/tramdata/furniture.py`).
+The first package, street lamps, marked crossings, shelters and street furniture, is built (`tools/tramdata/furniture.py`), and so are hedges, fences and walls (`tools/tramdata/barriers.py`).
 
 ## Next
 
-- **Hedges, fences, walls**: `barrier=hedge` 7,359, `fence` 9,202, `wall` 5,421, `retaining_wall` 911. Most useful in the suburbs, where houses stand on open ground.
 - **Parked cars**: the city's data set `opendata_ruhver_parkseiten_line` has 14,371 sides of streets as lines, with the number of places (`angebot`) and the rule. Many
   objects to draw.
 - **Colours and storeys of buildings**: of 295,723 buildings in OSM 119,202 have `building:levels`, 33,028 `roof:colour`, 17,410 `building:colour`, 6,068

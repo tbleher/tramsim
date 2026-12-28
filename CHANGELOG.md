@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-28
 
+- Hedges, fences, walls, noise barriers and guard rails from OpenStreetMap near the lines.
 - Street lamps, shelters, benches, waste baskets, post boxes, bicycle stands and bollards from OpenStreetMap near the lines, zebra crossings and dashed fords on the road.
   Invented lamps only where none are mapped.
 - "↶ 10 s" (or the left arrow key) goes back in the ride; a click on a stop of the large map jumps there, on a connection also to another vehicle.

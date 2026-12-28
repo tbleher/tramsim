@@ -1,12 +1,13 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
 import { parseChunk, unpack, type ChunkHead, type ShopSign, type StreetSign } from '../model/format.ts'
+import { barriers, type Barriers } from '../model/barriers.ts'
 import { GREENS, type Season } from '../model/seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; signs?: StreetSign[]; shops?: ShopSign[]
 }
-export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[] }
+export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; season: Season }
   | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'drop'; key: string }
 export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string } | { op: 'paint'; key: string; px: number; image: ImageBitmap }
   | { op: 'map'; key: string; image: ImageBitmap }
@@ -208,6 +209,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
     deck: has('dpos') ? deck(m.q, m.size, c.i16('dpos'), c.u32('didx')) : undefined,
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
+    barriers: c.head.barriers && barriers(c.i16('barriers'), c.head.barriers, m.q, m.season),
     trees: t, things, signs: c.head.signs, shops: c.head.shops,
   }
 }

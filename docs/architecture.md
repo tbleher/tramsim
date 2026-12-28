@@ -206,6 +206,17 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
 - Marked crossings (`crossing_marks()`) are painted on the ground: zebra stripes (`marking`) and dashed fords (`ford`), only where OSM says that they are marked.
 - Keep long lines out of `simplify()` on the union of all ways: it takes minutes. `pieces()` cuts lines up, which makes distances to them fast.
 
+## Hedges, fences and walls
+
+`tools/tramdata/barriers.py` cuts them into pieces of at most 5 m, which follow the ground, and drops those near a lane or track, on or across a road, and inside buildings.
+`web/src/model/barriers.ts` (pure) makes the shapes in the chunk worker, `web/src/scene/barriers.ts` draws them.
+
+- Two meshes per chunk: a solid one (hedges, walls, guard rails), and one for all see-through fences with a small texture painted in code. That one is blended instead of tested for
+  alpha, so that wire and bars fade with distance instead of flickering.
+- Retaining walls reach up to the higher ground within 3 m, as the terrain is smoothed there, and 3 m down.
+- No measurable cost in the frame rate (line 858 along its long hedge).
+- Hedges have the colour of the season (loaded chunks are dropped anyway when it changes).
+
 ## Light and seasons
 
 `web/src/model/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and

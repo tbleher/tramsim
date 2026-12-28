@@ -18,6 +18,7 @@ export interface ChunkHead {
   ground: [kind: number, width: number, ...rings: number[][]][]
   signs?: StreetSign[]
   shops?: ShopSign[]
+  barriers?: number[]       // number of points, kind, height and thickness in cm of each hedge, fence and wall
   sections: Record<string, [offset: number, bytes: number]>
 }
 

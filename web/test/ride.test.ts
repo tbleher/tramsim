@@ -293,6 +293,39 @@ test('nothing stands in the way of the tram', { skip: noData }, () => {
   }
   assert.deepEqual([...hits].slice(0, 20), [])
 })
+test('hedges, fences and walls leave the lanes free', { skip: noData }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), cells = new Map<string, number[][]>(), wrong: string[] = []
+  for (const l of index.lines) {
+    const p: number[] = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')).path
+    for (let i = 0; i < p.length; i += 3) {
+      const key = `${Math.floor(p[i] / 10)}_${Math.floor(p[i + 1] / 10)}`
+      if (!cells.has(key)) cells.set(key, [])
+      cells.get(key)!.push([p[i], p[i + 1]])
+    }
+  }
+  let count = 0
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), runs = c.head.barriers
+    if (!runs) continue
+    const v = c.i16('barriers'), P = (i: number) => [v[3 * i] / index.q + cx * index.chunk, v[3 * i + 1] / index.q + cy * index.chunk]
+    let at = 0
+    for (let r = 0; r < runs.length; r += 4) {
+      for (let i = at + 1; i < at + runs[r]; i++) {
+        const [ax, ay] = P(i - 1), [bx, by] = P(i), dx = bx - ax, dy = by - ay, n = dx * dx + dy * dy || 1, x = Math.floor((ax + bx) / 20), y = Math.floor((ay + by) / 20), room = 1.4 + runs[r + 3] / 200
+        count++
+        for (let gx = x - 1; gx <= x + 1; gx++) for (let gy = y - 1; gy <= y + 1; gy++) for (const [px, py] of cells.get(`${gx}_${gy}`) ?? []) {
+          const k = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / n))
+          if (Math.hypot(px - ax - k * dx, py - ay - k * dy) < room) wrong.push(`kind ${runs[r + 1]} at ${Math.round(px)} ${Math.round(py)}`)
+        }
+      }
+      at += runs[r]
+    }
+    assert.equal(3 * at, v.length)
+  }
+  assert.ok(count > 100)
+  assert.deepEqual([wrong.length, ...wrong.slice(0, 20)], [0])
+})
 test('lamps, shelters and other things stand beside the lanes, and lamps along a ride above it', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), cells = new Map<string, number[][]>(), wrong: string[] = []
   for (const l of index.lines) {
