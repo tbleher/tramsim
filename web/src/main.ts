@@ -18,6 +18,7 @@ import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
 import { metres, Planner } from './ui/planner.ts'
 import { copyOf, openReport, reporting } from './ui/report.ts'
 import { Minimap, type Part } from './ui/minimap.ts'
+import { RouteMap } from './ui/routemap.ts'
 import { lengthOf, sizeOf } from './model/traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './model/timetable.ts'
 import { AHEAD, World } from './scene/world.ts'
@@ -55,7 +56,7 @@ air.setTime(today.time)
 scene.add(air.root)
 
 // ---------------------------------------------------------------- state
-let index: Index, world: World, others: OtherTrams, displays: Displays, map: Minimap
+let index: Index, world: World, others: OtherTrams, displays: Displays, map: Minimap, routeMap: RouteMap
 let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
@@ -151,17 +152,17 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     $('message').textContent = `Die Linie konnte nicht geladen werden (${(e as Error).message}). Bitte noch einmal versuchen.`
   } finally { boarding = false }
 }
-/** The route on the small map: the line, or all parts of the connection. */
+/** The route on both maps: the line, or all parts of the connection. */
 async function showRoute(r: Ride) {
-  const { stops, turn, color } = r.data, plan = tour
-  map.setParts([{ track: r, from: stops[0].s, to: turn ?? stops[stops.length - 1].s, color, stops: stops.map(s => s.s) }])
+  const { stops, turn, color, line } = r.data, plan = tour, set = (parts: Part[]) => { map.setParts(parts); routeMap.setParts(parts) }
+  set([{ track: r, from: stops[0].s, to: turn ?? stops[stops.length - 1].s, line, color, stops: stops.map(s => s.s), names: stops.map(s => s.name) }])
   if (!plan) return
   try {
     const parts = await Promise.all(plan.journey.legs.map(async ({ line, from, to }): Promise<Part> => {
-      const data = await getJson<LineData>(index.lines[line].file, `?v=${index.version}`), on = data.stops.slice(from, to + 1).map(s => s.s)
-      return { track: new Track(data.path), from: on[0], to: on[on.length - 1], color: data.color, stops: on }
+      const data = await getJson<LineData>(index.lines[line].file, `?v=${index.version}`), on = data.stops.slice(from, to + 1), s = on.map(s => s.s)
+      return { track: new Track(data.path), from: s[0], to: s[s.length - 1], line: data.line, color: data.color, stops: s, names: on.map(s => s.name) }
     }))
-    if (ride === r) map.setParts(parts)
+    if (ride === r) set(parts)
   } catch { /* the line alone will do */ }
 }
 /** Where to get off, among the stops of the ride. */
@@ -305,20 +306,18 @@ function toggleMap() {
   setMap(on)
   try { localStorage.setItem('karte', on ? '1' : '') } catch { /* then not */ }
 }
-function setWide(wide: boolean) {
-  map.wide = wide
-  $('map').title = wide ? 'Ganze Strecke. Tippen für die Umgebung' : 'Umgebung. Tippen für die ganze Strecke'
-  $('map').setAttribute('aria-label', `Karte: ${$('map').title}`)
-  drawn = 0
-}
 $('maps').onclick = toggleMap
-$('map').onclick = () => setWide(!map.wide)
+// The large map lies above everything, while the ride goes on; a click anywhere closes it, and so does Esc.
+const large = $<HTMLDialogElement>('large')
+$('map').onclick = () => { drawn = 0; large.showModal() }
+large.onclick = () => large.close()
 function drawMap(r: Ride, s: number, now: number) {
-  if ($('map').hidden || now - drawn < MAP_MS) return
+  if ($('map').hidden && !large.open || now - drawn < MAP_MS) return
   drawn = now
   const a = r.point(s - 3), b = r.point(s + 3)
-  $('map').classList.toggle('night', !air.shadows)
-  map.draw({ vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined })
+  const here = { vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined }
+  for (const e of [$('map'), large]) e.classList.toggle('night', !air.shadows)
+  if (large.open) routeMap.draw(here); else map.draw(here)
 }
 
 let last = performance.now(), odd = false, pace = 16      // pace: ms per frame, smoothed
@@ -420,7 +419,7 @@ function describe(r: Ride): string {
     `Kamera: ${place(camera.position.x, -camera.position.z)}, ${camera.position.y.toFixed(1)} m hoch, Blick nach ${bearing}°, Ansicht ${view}`,
     `Jahreszeit: ${SEASONS[season].name} (${moment.date})${fixed ? `, Licht von ${fixed} Uhr` : ''}`,
     ...tour ? [`Verbindung, Teil ${tour.leg + 1}: ${tour.journey.legs.map(l => `${vehicleName(l)} (${index.lines[l.line].stops[l.from]} bis ${index.lines[l.line].stops[l.to]})`).join(', dann ')}`] : [],
-    `Zeitraffer: ${rate}×, Karte: ${$('map').hidden ? 'aus' : map.wide ? 'ganze Strecke' : 'Umgebung'}`,
+    `Zeitraffer: ${rate}×, Karte: ${$('map').hidden ? 'aus' : 'an'}`,
     '',
     `Stadtdaten: ${DATA} ${index.version}, Nullpunkt ${index.origin.join(', ')}`,
     `Bild: ${canvas.width} × ${canvas.height}, Fenster ${innerWidth} × ${innerHeight} (${devicePixelRatio}×), Schärfe ${Math.round(sharpness.value * 100)} %, ${pace.toFixed(0)} ms je Bild`,
@@ -461,7 +460,7 @@ addEventListener('keydown', e => {
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
   else if (e.key === 'n') skip()
-  else if (e.key === 'm') toggleMap()
+  else if (e.key === 'm') { if (large.open) large.close(); else toggleMap() }
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
 
@@ -624,8 +623,8 @@ async function init() {
   }
   world = new World(index, DATA, renderer.capabilities.getMaxAnisotropy())
   scene.add(world.root)
-  map = new Minimap($('map').querySelector('canvas')!, index.chunk, (cx, cy) => world.mapOf(cx, cy), index.lines.map(l => l.at))
-  setWide(false)
+  map = new Minimap($('map').querySelector('canvas')!, index.chunk, (cx, cy) => world.mapOf(cx, cy))
+  routeMap = new RouteMap(large.querySelector('canvas')!, index.origin, index.lines.map(l => l.at))
   let on = true
   try { on = localStorage.getItem('karte') !== '' } catch { /* then on */ }
   setMap(on)

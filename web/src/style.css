@@ -63,9 +63,19 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 
 #top { position: fixed; top: 1rem; left: 1rem; right: 1rem; display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; pointer-events: none; }
 #top > * { pointer-events: auto; }
-#map { width: 15rem; height: 15rem; margin-left: auto; padding: 0; border: 3px solid var(--board); border-radius: 4px; background: var(--board); cursor: pointer; }
+#map { position: relative; width: 15rem; height: 15rem; margin-left: auto; padding: 0; border: 3px solid var(--board); border-radius: 4px; background: var(--board); cursor: pointer; }
 #map canvas { display: block; width: 100%; height: 100%; }
+#map svg { position: absolute; right: .3rem; bottom: .3rem; width: 1.9rem; height: 1.9rem; padding: .4rem; background: var(--board); border-radius: 3px;
+  fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#map:hover svg { background: #315675; }
 #map.night canvas { filter: brightness(.62); }
+#large { width: 84vw; height: 84vh; height: 84dvh; max-width: none; max-height: none; padding: 0; overflow: hidden; border: 3px solid var(--board); border-radius: 6px;
+  background: var(--board); box-shadow: 0 12px 40px #10202f80; cursor: pointer; }
+#large::backdrop { background: #10202f66; }
+#large canvas { display: block; width: 100%; height: 100%; }
+#large.night canvas { filter: brightness(.8); }
+#small { position: absolute; top: .5rem; right: .5rem; width: 2.75rem; height: 2.75rem; padding: 0; font: inherit; font-size: 1.2rem; color: #fff; background: var(--board); border: 0; border-radius: 3px; cursor: pointer; }
+#small:hover { background: #315675; }
 #top:has(#map:not([hidden])) ~ #hint { top: 16.6rem; }
 #display { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; align-items: center;
   width: min(22rem, 100%); padding: .75rem .9rem; background: var(--board); color: #fff; border-radius: 4px; }
@@ -113,6 +123,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
   #start { margin-top: 1rem; max-height: calc(100% - 4rem); }
   #groups button { padding: 0 .3rem; font-size: .95rem; }
   #map { width: 9rem; height: 9rem; }
+  #large { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
   #hint { display: none; }
   #credits { padding: 0; background: #fbfaf6; }
   #sources { display: block; width: 100%; min-height: 2rem; padding: 0 .75rem; overflow: hidden; font: inherit; color: inherit; white-space: nowrap; text-overflow: ellipsis;

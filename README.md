@@ -52,7 +52,7 @@ matched from their beginning. Each run replaces the result of the one before, so
 | `web/src/model/` | Rides, timetable, connections, traffic, lights, sun: pure functions, tested |
 | `web/src/vehicles/` | Tram and buses, modelled in code |
 | `web/src/scene/` | City, sky, signs, displays, the other vehicles |
-| `web/src/ui/`, `web/src/main.ts` | Start page, controls, small map |
+| `web/src/ui/`, `web/src/main.ts` | Start page, controls, small and large map |
 | `web/src/workers/` | Unpacking and painting the city, planning the traffic |
 | `web/test/` | Tests |
 | `docs/` | Documentation |

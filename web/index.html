@@ -42,7 +42,7 @@
       <div><small id="label"></small><strong id="next"></strong></div>
       <ol id="upcoming"></ol>
     </div>
-    <button id="map" hidden><canvas></canvas></button>
+    <button id="map" title="Ganze Strecke groß zeigen" aria-label="Karte der Umgebung. Ganze Strecke groß zeigen" hidden><canvas></canvas><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2H14v4.5M14 2 9 7M6.5 14H2V9.5M2 14l5-5"/></svg></button>
   </div>
   <div id="controls">
     <output id="clock"></output>
@@ -60,6 +60,11 @@
   </div>
   <p id="hint">Zum Umsehen ziehen</p>
 </section>
+
+<dialog id="large" aria-label="Karte der ganzen Strecke">
+  <canvas></canvas>
+  <button id="small" title="Karte schließen (Esc)" aria-label="Karte schließen">✕</button>
+</dialog>
 
 <dialog id="report" aria-labelledby="report-title">
   <h2 id="report-title">Fehler melden</h2>

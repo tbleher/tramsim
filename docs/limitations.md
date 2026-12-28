@@ -69,10 +69,11 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **Positions are guessed.** OpenStreetMap knows where lights and street names are, not where the posts stand; switching
   times are invented. At large squares a post may stand in an odd place.
 
-## Small map
+## Maps
 
-- **The view of the whole route shows no streets, river or parks**, only the lines, and other lines run straight from stop to stop.
-- **No names and no other vehicles** on the map.
+- **No other vehicles** on either map.
+- **The large map shows no streets**, and the other lines run straight from stop to stop. It cannot be zoomed, and where stops are close together only some are named.
+- **Names, rivers and parks of the large map** are a copy from OpenStreetMap of 2026-12-28 (`tools/make_places.py`), not renewed with the city data.
 
 ## City and light
 

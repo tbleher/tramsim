@@ -4,6 +4,8 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-28
 
+- Large map: a click on the small one shows the whole route in a large window, with start, changes, destination, other stops, districts, rivers and parks. The small map always shows
+  the surroundings and names the next change.
 - "Fehler melden" during a ride: sends a text, a picture and the details of the moment by mail, with a link that brings the same moment back.
 - Buses drive up to 80 km/h between far stops; roads below bridges and between two tunnels no longer rise (Offenbachstraße, Verdistraße),
   and there are no steps where roads meet bridges.
