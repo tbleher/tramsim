@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
+import { disposeFurniture, furniture } from './furniture.ts'
 import type { Index, ShopSign, StreetSign } from '../model/format.ts'
 import { treeLook, type Season } from '../model/seasons.ts'
 import { ShopSigns } from './shopsigns.ts'
@@ -13,6 +14,7 @@ export const AHEAD = 900              // the way ahead is fetched earlier,
 const BESIDE = 420                    // this far to each side
 const PARALLEL = 6
 const SIGNS_ON = 160, SIGNS_OFF = 220 // street name signs exist only this near; further away nobody can read them
+const SMALL_ON = 200, SMALL_OFF = 260 // benches, bicycles and the like
 const MAP_ON = 600, MAP_PX = 256     // pictures for the small map: how near, m, and their size
 const RETRY_MS = 4000
 
@@ -21,6 +23,7 @@ interface Chunk {
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
   shops?: ShopSign[]; boards?: ShopSigns
+  things?: Float32Array; small?: THREE.Group
   map?: ImageBitmap; mapAsked?: boolean
 }
 
@@ -88,6 +91,8 @@ export class World {
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
       if (c.shops && !c.boards && d < SIGNS_ON) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
       else if (c.boards && d > SIGNS_OFF) { c.boards.dispose(); c.boards = undefined }
+      if (c.things && !c.small && d < SMALL_ON) c.group!.add(c.small = furniture(c.things, true))
+      else if (c.small && d > SMALL_OFF) { disposeFurniture(c.small); c.small = undefined }
       if (this.mapped && !c.mapAsked && c.px && d < MAP_ON) {
         c.mapAsked = true
         this.post(c, { op: 'map', key: c.key, px: MAP_PX })
@@ -216,6 +221,8 @@ export class World {
         g.add(o)
       }
     }
+    if (d.things) g.add(furniture(d.things, false))
+    c.things = d.things
     c.names = d.signs
     c.shops = d.shops
     this.root.add(g)

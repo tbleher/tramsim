@@ -193,6 +193,19 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
   stands per platform: before the front (both sides), in the middle, and towards the rear for viewers across the street.
   Larger and brighter than the real ones on purpose, and without the MVG logo.
 
+## Lamps, shelters and street furniture
+
+`tools/tramdata/furniture.py` chooses and turns them, `web/src/scene/furniture.ts` draws them.
+
+- From OSM: `street_lamp`, `shelter` (only with an outline), `bench`, `waste_basket`, `post_box`, `bicycle_parking`, `bollard`, within 70 m of a line. Left out: everything underground or
+  on another floor, what stands inside a building of the city model, and what would be less than 2 m from the middle of a lane or track after moving it by at most 1.6 m.
+- The five questions to the server are asked for the whole area, one after the other; together they are too much for it.
+- Each chunk gets a few merged meshes instead of instances of every kind: one for the large things, one for glass, one for the lights, and one for the small things
+  (benches, bicycles, ...), which exists only within about 200 m.
+  Costs up to 4 % of the frame time where much stands (Ostbahnhof), otherwise about 1 %.
+- Marked crossings (`crossing_marks()`) are painted on the ground: zebra stripes (`marking`) and dashed fords (`ford`), only where OSM says that they are marked.
+- Keep long lines out of `simplify()` on the union of all ways: it takes minutes. `pieces()` cuts lines up, which makes distances to them fast.
+
 ## Light and seasons
 
 `web/src/model/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and
@@ -203,7 +216,8 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
   Costs about 6 % of the frame rate compared with one map of 130 m around the tram, whose edge was visible on walls.
 - Measure frame rates with one page at a time, alternating versions: other programs on the computer change them a lot.
 - Windows are drawn by the wall shader (`withWindows`) in a fixed grid, only at night; the data has no windows.
-- Street lamps are invented: one every 32 m above the track; only the 8 nearest are real lights.
+- Street lamps: the mapped ones stand in the chunks (`things`), those beside the ride are also in `line_*.json` (`lamps`). `web/src/model/lamps.ts` (pure) fills the gaps with invented
+  ones above the track; only the 8 nearest of both are real lights. All share the material `bulb`.
 - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
 - Seasons (`web/src/model/seasons.ts`, pure): a fixed date for the sun, looks of the trees, colours of the green ground. Choice
   "Jahreszeit" on the start page; not remembered. Changing it drops the loaded chunks, which come back from the cache.

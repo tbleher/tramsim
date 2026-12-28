@@ -30,6 +30,7 @@ A direction such as `0b` is a variant: the same ends, but some stops are left ou
 `path` is a list of x, y, z, x, y, z, ... with a point about every `step` metres. `stops` have `name`, `s` (metres along the path, for the middle of the
 vehicle), `arr` and `dep` (seconds after midnight). `turn` is the end of the turning loop, if there is one. `lights` are the crossings with traffic lights:
 where the vehicle would have to wait (`s`), where the crossing is clear (`end`), which way it goes (`turn`), and where the posts stand (`at`, `cars`).
+`lamps` are the mapped street lamps that light the way: `s`, x, y and height of the light, one after the other, sorted by `s`.
 
 ## times_*.json
 
@@ -52,6 +53,7 @@ All numbers are little-endian. `sections` in the JSON maps each name to `[offset
 | `bpos`, `bidx`, `battr` | int16, uint32, uint8 | Buildings: corners, triangles, and four bytes per corner: colour (0 to 15), kind (0 wall, 1 and 2 sloping and flat roof), height above the foot in 1/8 m (at most 255), unused |
 | `rail` | int16 | Middle of the tracks; `runs` in the JSON gives the number of points of each piece |
 | `trees` | int16 | x, y, z and height |
+| `things` | int16 | Lamps, shelters, benches and so on, seven numbers each: x, y, z, kind, direction in degrees from east, and two sizes in dm; see `furniture()` in `tools/tramdata/furniture.py` |
 | `dpos`, `didx` | int16, uint32 | Surfaces of bridges |
 | `dedge` | int16 | Pairs of points between which a parapet stands |
 

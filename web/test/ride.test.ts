@@ -293,6 +293,47 @@ test('nothing stands in the way of the tram', { skip: noData }, () => {
   }
   assert.deepEqual([...hits].slice(0, 20), [])
 })
+test('lamps, shelters and other things stand beside the lanes, and lamps along a ride above it', { skip: noData }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), cells = new Map<string, number[][]>(), wrong: string[] = []
+  for (const l of index.lines) {
+    const { path: p, lamps = [] }: { path: number[]; lamps?: number[] } = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8'))
+    for (let i = 3; i < p.length; i += 3) {
+      const key = `${Math.floor(p[i] / 25)}_${Math.floor(p[i + 1] / 25)}`
+      if (!cells.has(key)) cells.set(key, [])
+      cells.get(key)!.push([p[i - 3], p[i - 2], p[i], p[i + 1], p[i + 2]])
+    }
+    for (let i = 0; i < lamps.length; i += 4) {
+      const [s, x, y, z] = lamps.slice(i, i + 4), k = 3 * Math.round(s / 2.5), above = z - p[k + 2]
+      if (i && s < lamps[i - 4] || Math.hypot(x - p[k], y - p[k + 1]) > 18 || above < 1 || above > 18) wrong.push(`${l.file}: lamp at ${s} m`)
+    }
+  }
+  let count = 0
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
+    if (!('things' in c.head.sections)) continue
+    const t = c.i16('things')
+    for (let i = 0; i < t.length; i += 7) {
+      const [kind, deg, a, w] = t.subarray(i + 3, i + 7), x = t[i] / index.q + cx * index.chunk, y = t[i + 1] / index.q + cy * index.chunk, z = t[i + 2] / index.q + c.head.base
+      count++
+      if (kind === 1 || kind === 8) continue            // hangs high above
+      const r = deg * Math.PI / 180, along = kind === 7 ? a / 20 : 0, across = kind === 2 || kind === 3 ? a / 20 : 0, deep = kind === 2 ? w / 20 : 0
+      const corners = [[along + deep, across], [along + deep, -across], [-along - deep, across], [-along - deep, -across]]
+        .map(([u, v]) => [x + u * Math.cos(r) - v * Math.sin(r), y + u * Math.sin(r) + v * Math.cos(r)])
+      const near = [-1, 0, 1].flatMap(gx => [-1, 0, 1].flatMap(gy => cells.get(`${Math.floor(x / 25) + gx}_${Math.floor(y / 25) + gy}`) ?? []))
+      for (const [px, py, qx, qy, h] of near) {
+        if (Math.abs(h - z) > 3) continue
+        const dx = qx - px, dy = qy - py, n = dx * dx + dy * dy || 1
+        if (corners.some(([X, Y]) => { const k = Math.min(1, Math.max(0, ((X - px) * dx + (Y - py) * dy) / n)); return Math.hypot(X - px - k * dx, Y - py - k * dy) < 1.5 })) {
+          wrong.push(`kind ${kind} at ${Math.round(x)} ${Math.round(y)}`)
+          break
+        }
+      }
+    }
+  }
+  assert.ok(count > 100)
+  assert.deepEqual([wrong.length, ...wrong.slice(0, 20)], [0])
+})
 test('trams drive through the turning loops to the next departure', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const files = index.lines.map((l: { file: string }) => ({ data: JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')) }))

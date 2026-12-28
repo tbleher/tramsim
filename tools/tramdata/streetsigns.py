@@ -32,14 +32,16 @@ def crossings(named, lines):
 
 
 def nearby(args):
-    """From one building tile: the outlines near the crossings, and (outline, corners of its walls) of the houses near the shops."""
-    path, crossings_, reach, places, reach2 = args
+    """From one building tile: the outlines near the crossings, (outline, corners of its walls) of the houses near the shops, and which
+    of the things stand in a building."""
+    path, crossings_, reach, places, reach2, things = args
     all_ = [(base, v, kind) for _, code, base, v, _, kind in parse_tile(path) if not code.startswith("53001")]
     if not all_:
-        return [], []
+        return [], [], []
     near = lambda points, reach: np.unique(STRtree(shapely.points(points)).query([b for b, _, _ in all_], predicate="dwithin", distance=reach)[0])
     return ([all_[i][0] for i in near(crossings_, reach)],
-            [(all_[i][0], all_[i][1][all_[i][2] == 0]) for i in near(places, reach2) if not all_[i][0].is_empty])
+            [(all_[i][0], all_[i][1][all_[i][2] == 0]) for i in near(places, reach2) if not all_[i][0].is_empty],
+            np.unique(STRtree(shapely.points(things)).query([b for b, _, _ in all_], predicate="intersects")[1]).tolist())
 
 
 def street_signs(osm, found, walls, trees, decks, lanes):

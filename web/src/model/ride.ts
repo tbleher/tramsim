@@ -14,6 +14,7 @@ export interface LineData {
   beyond?: boolean          // the vehicle goes on from the last stop, outside the built route
   turn?: number             // end of the turning loop: the first stop of the opposite direction, m along the path
   lights?: TrafficLight[]
+  lamps?: number[]          // street lamps beside the path that are on the map: s, x, y, z of each
 }
 export interface State {
   s: number                 // metres along the path, middle of the tram

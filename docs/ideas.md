@@ -1,22 +1,13 @@
 # Ideas: more open data
 
-What else could make the city more real, looked up on 2026-12-28. Nothing here is built. What is missing or wrong today is in [limitations.md](limitations.md).
+What else could make the city more real, looked up on 2026-12-28. Nothing in the tables is built. What is missing or wrong today is in [limitations.md](limitations.md).
 
 Numbers from OpenStreetMap (OSM) are for the rectangle 48.05–48.26 N, 11.36–11.72 E, not only for the surroundings of the lines.
 Measure the frame rate after each step, above all on phones.
 
-## First: one package from OSM
+The first package, street lamps, marked crossings, shelters and street furniture, is built (`tools/tramdata/furniture.py`).
 
-All of it can be seen on every ride, has simple shapes, and can be drawn as instances.
-
-| What | OSM | Today |
-|---|---|---|
-| Street lamps | `highway=street_lamp`, 30,904 | invented, one every 32 m above the track. Mapped street by street: only 23 % of the way of the trams and 34 % of the buses has a mapped lamp within 30 m, so the invented ones have to stay elsewhere |
-| Crossings | `highway=crossing`, 18,635 of all types; zebra stripes and islands by their other tags | none |
-| Street furniture | `amenity=bench` 21,556, `waste_basket` 9,697, `bicycle_parking` 7,419, `post_box` 983; `barrier=bollard` 4,977 | none |
-| Shelters at stops | `shelter` and `bench` at stops; most stops are areas, not points (in the centre 218 of 260 `highway=bus_stop`, shelter at 154), and those of trams are `public_transport=platform`; `amenity=shelter` 2,127, in the centre nearly all at stops and with their outline | none |
-
-## Then
+## Next
 
 - **Hedges, fences, walls**: `barrier=hedge` 7,359, `fence` 9,202, `wall` 5,421, `retaining_wall` 911. Most useful in the suburbs, where houses stand on open ground.
 - **Parked cars**: the city's data set `opendata_ruhver_parkseiten_line` has 14,371 sides of streets as lines, with the number of places (`angebot`) and the rule. Many

@@ -4,7 +4,7 @@ import { GREENS, type Season } from '../model/seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[] }
   | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'drop'; key: string }
@@ -14,7 +14,7 @@ export type Reply = { op: 'load'; key: string; data?: ChunkData; error?: string 
 const GROUND: Record<string, string> = {
   pavement: '#c4bfb4', sand: '#d5c9a8', grass: '#8fae6b', wood: '#6f9257', garden: '#9ab873', pitch: '#a9b98a', water: '#6d9bab', railbed: '#978d80',
   plaza: '#cfc9bd', sidewalk: '#b5b0a7', kerb: '#d6d2c8', path: '#cdc4b2', road: '#6f7277', cycleway: '#a8786c', platform: '#dad6cd',
-  dashes: '#e6e6e2', marking: '#e6e6e2',
+  dashes: '#e6e6e2', marking: '#e6e6e2', ford: '#dcdcd8',
   track: '#63666b', grasstrack: '#86a564',
 }
 /** Colours of the small map; other kinds of ground are left out there. */
@@ -130,8 +130,8 @@ function draw(c: OffscreenCanvasRenderingContext2D, { head, kinds }: { head: Chu
     }
     c.fillStyle = c.strokeStyle = colors[kinds[kind]]
     if (width) {
-      const marks = kinds[kind] === 'dashes' || kinds[kind] === 'marking'
-      c.setLineDash(kinds[kind] === 'dashes' ? [30, 60] : [])
+      const marks = ['dashes', 'marking', 'ford'].includes(kinds[kind])
+      c.setLineDash(kinds[kind] === 'dashes' ? [30, 60] : kinds[kind] === 'ford' ? [5, 3] : [])
       c.lineCap = marks ? 'butt' : 'round'
       c.lineWidth = width
       c.stroke()
@@ -198,6 +198,9 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
   const trees = has('trees') ? c.i16('trees') : undefined, t = trees && new Float32Array(trees.length)
   if (trees && t) for (let i = 0; i < t.length; i += 4)
     t.set([trees[i] / m.q, trees[i + 2] / m.q, -trees[i + 1] / m.q, trees[i + 3] / m.q], i)
+  const raw = has('things') ? c.i16('things') : undefined, things = raw && new Float32Array(raw.length)
+  if (raw && things) for (let i = 0; i < raw.length; i += 7)
+    things.set([raw[i] / m.q, raw[i + 2] / m.q, -raw[i + 1] / m.q, raw[i + 3], raw[i + 4], raw[i + 5] / 10, raw[i + 6] / 10], i)
   return {
     base: c.head.base,
     terrain: terrain(c.i16('terrain'), m.size, m.grid),
@@ -205,7 +208,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
     deck: has('dpos') ? deck(m.q, m.size, c.i16('dpos'), c.u32('didx')) : undefined,
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
-    trees: t, signs: c.head.signs, shops: c.head.shops,
+    trees: t, things, signs: c.head.signs, shops: c.head.shops,
   }
 }
 

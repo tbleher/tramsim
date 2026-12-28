@@ -41,6 +41,7 @@ from tramdata.bridges import Bridges
 from tramdata.buildings import CELL, cells, read_buildings, tile_bridges
 from tramdata.streetsigns import crossings, nearby, street_signs
 from tramdata.shops import SHOP_REACH, shop_signs, shops
+from tramdata.furniture import crossing_marks, furniture, lamps_beside, load_furniture, section
 from tramdata.signals import TRAM_FRONT, car_lights, signal_nodes, tram_signals
 from tramdata.chunks import flat_mesh, ground_layers, rel, write_chunk
 
@@ -135,7 +136,7 @@ def deck_sections(bridges, terrain, cx, cy, ox, oy, base):
     return sec
 
 
-def write_line(folder, ride, signals, heights, ox, oy):
+def write_line(folder, ride, signals, lamps, heights, ox, oy):
     """Write path and timetable of a ride; returns its entry for index.json."""
     line, d, trip, p = ride
     local = lambda q: [round(q[0] - ox, 2), round(q[1] - oy, 2), round(q[2], 2), *q[3:]]
@@ -151,7 +152,8 @@ def write_line(folder, ride, signals, heights, ox, oy):
             "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
             "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])],
             **({"turn": round(p["turn"], 1)} if p.get("turn") else {}),
-            "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in signals]}
+            "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in signals],
+            "lamps": lamps_beside(lamps, np.column_stack([p["xy"] - (ox, oy), z]))}
     plan = f"times_{line}_{d}.json"
     info["times"] = plan
     info["cells"] = cells(body["path"])
@@ -258,20 +260,34 @@ def main():
     cars = car_lights([n for n in signals if n[2].get("highway") == "traffic_signals"], osm["drive"])
     if buses:
         shapes += [(KINDS.index(k), k, w, shift(l)) for k, w, l in road_marks(osm, [p["xy"] for p in buses], cars)]
+    ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
+    shapely.prepare(ways)
+    elements, zebras = load_furniture(area)
+    marks, n = crossing_marks(zebras, osm["drive"], ways)
+    shapes += [(KINDS.index(k), k, w, shift(l)) for k, w, l in marks]
+    standing = furniture(elements, osm, ways, list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]])
+    log(f"{len(standing)} lamps, shelters, benches and so on near the lines; crossings marked: {dict(n)}")
+
     tree = STRtree([s[3] for s in shapes])
 
     rails = rail_pieces(osm["tram"], surface, ox, oy)
     trees, stems = plant(osm, buses, bridges, terrain, area, ox, oy)
 
     # traffic lights and street name signs
-    ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
-    shapely.prepare(ways)
     found = crossings(osm["named"], ways)
     nodes = [n for n in signals if ways.dwithin(Point(n[:2]), 60)]        # much faster than the distance: only looks nearby
     places = [p for p in shops() if ways.dwithin(Point(p[0]), SHOP_REACH + 45)]
     with cf.ProcessPoolExecutor(4) as ex:
-        walls, houses = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25) for f in files])))
+        walls, houses, taken = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25, [t[1:3] for t in standing]) for f in files])))
     log(f"{len(walls)} buildings near crossings")
+    taken = set(taken)                     # the city model has these roofs already
+    things = collections.defaultdict(list)
+    for i, (kind, x, y, *rest) in enumerate(standing):
+        key, z = (int((x - ox) // CHUNK), int((y - oy) // CHUNK)), surface(x, y)
+        if i not in taken and key in wanted and math.isfinite(z):
+            things[key].append((kind, x - ox, y - oy, z, *rest))
+    lamps = [t for ts in things.values() for t in ts]
+    log(f"{len(lamps)} of them kept, {len(taken)} stand in buildings")
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
     rails_all = unary_union([l for l, _ in osm["tram"]])
     shapely.prepare(rails_all)
@@ -322,6 +338,8 @@ def main():
         if t := trees.get((cx, cy)):
             a = np.array(t)
             sec["trees"] = np.column_stack([rel(a[:, :3], cx, cy, base), np.round(a[:, 3] * Q).astype("<i2")]).astype("<i2")
+        if t := things.get((cx, cy)):
+            sec["things"] = section(t, cx, cy, base)
 
         sec.update(deck_sections(bridges, terrain, cx, cy, ox, oy, base))
         head = {"base": base, "runs": [len(r) for r in runs], "ground": ground_layers(shapes, tree, cx, cy, ox, oy)}
@@ -333,7 +351,7 @@ def main():
         listing.append([cx, cy, size])
         total += size
 
-    lines = [write_line(new, ride, crossing, heights, ox, oy) for ride, crossing in zip(paths, lights)]
+    lines = [write_line(new, ride, crossing, lamps, heights, ox, oy) for ride, crossing in zip(paths, lights)]
     version = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(new.glob("*")))).hexdigest()[:10]
     (new / "index.json").write_text(json.dumps({"version": version, "origin": [ox, oy], "chunk": CHUNK, "cell": CELL, "grid": GRID, "q": Q, "kinds": KINDS,
                                                 "lines": lines, "chunks": listing}, ensure_ascii=False, separators=(",", ":")))

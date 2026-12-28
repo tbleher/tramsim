@@ -49,7 +49,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
   the middle of the city. What has been loaded is used again for the next rides.
 - **A bus always has green**, also where a tram crosses at the same moment.
 - **The ride ends at the last stop**, without turning round.
-- **Lane markings only near the bus route**, simplified: no arrows, no zebra crossings, no markings in side streets.
+- **Lane markings only near the bus route**, simplified: no arrows, no markings in side streets. Zebra crossings and dashed fords only where the map says that they are marked.
 
 ## Connections
 
@@ -81,7 +81,10 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **Shop names hang where a shop is mapped, not where its real sign is**: on the nearest free facade, all in the same
   style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is
   left, have none. Offices, surgeries, and names in other scripts are left out.
-- **Street lamps are invented**: one every 32 m above the track, none in the side streets.
+- **Street lamps are partly invented**: OpenStreetMap has them street by street. Where the way of a ride has no mapped lamp for more than 52 m, invented ones hang above it. Height and
+  arm of the mapped ones are guessed where the map says nothing, and the arm always points to the nearest road.
+- **Shelters and street furniture only as far as they are mapped**, all of one simple type each and within 70 m of a line. Shelters mapped as a point without outline are missing, as are
+  all that would stand in the lane of a vehicle. Which way a bench looks is mostly guessed, and the bicycles are invented.
 - **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
   snow. The timetable is the same in every season.
 - No weather, no cars, no pedestrians, no sound.

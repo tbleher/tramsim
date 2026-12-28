@@ -13,7 +13,7 @@ NAMED = {"trunk", "primary", "secondary", "tertiary", "unclassified", "residenti
 # roads with traffic lights for cars
 DRIVE = NAMED - {"pedestrian"} | {"motorway", "service"}
 # paint order; the client has one colour per name
-KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "kerb", "path", "road", "cycleway", "dashes", "marking",
+KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "kerb", "path", "road", "cycleway", "dashes", "marking", "ford",
          "platform", "track", "grasstrack"]
 
 

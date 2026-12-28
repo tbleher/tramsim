@@ -378,7 +378,7 @@ function frame(now: number) {
     placeCamera()
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
     if ((odd = !odd) || !air.shadows) {
-      air.follow(ride, s)
+      air.follow(s)
       renderer.shadowMap.needsUpdate = air.shadows
     }
     updateHud(ride)

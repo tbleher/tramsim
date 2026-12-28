@@ -3,13 +3,16 @@ import * as THREE from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { lampsAt, lightAt, sunAt, windowsAt } from '../model/daylight.ts'
 import { cabin } from '../vehicles/ptype.ts'
+import { lampsAlong, type Lamp } from '../model/lamps.ts'
 import type { Ride } from '../model/ride.ts'
 import type { Vehicle } from '../vehicles/tram.ts'
 
-const SPACING = 32, HEIGHT = 7.3      // street lamps hang from cross wires above the overhead line
+const HEIGHT = 7.3                    // invented street lamps hang from cross wires above the overhead line
 const LIT = 8, BEHIND = 48            // only the nearest lamps really light the street
 const SHADOWS = 600                   // m from the camera
 const BULB_ON = new THREE.Color('#ffe2ae'), BULB_OFF = new THREE.Color('#c9ccca')
+/** Of all street lamps, also those on the map (furniture.ts). */
+export const bulb = new THREE.MeshBasicMaterial({ color: BULB_OFF })
 
 /** Shared by the shaders: strength of the windows, and the share that is lit. */
 export const windows = { glow: { value: 0 }, share: { value: 0 } }
@@ -24,9 +27,9 @@ export class Atmosphere {
   private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private street = Array.from({ length: LIT }, () => new THREE.PointLight('#ffd9a0', 0, 60, 2))
   private head = new THREE.SpotLight('#fff1d0', 0, 90, .5, .7, 1.4)
-  private bulb = new THREE.MeshBasicMaterial({ color: BULB_OFF })
   private wire = new THREE.LineBasicMaterial({ color: '#24272b' })
-  private lamps?: THREE.Group
+  private hung?: THREE.Group
+  private lamps: Lamp[] = []
   private power = 0
   private last = NaN
 
@@ -69,21 +72,22 @@ export class Atmosphere {
 
   setDate(date: Date) { this.date = date; this.last = NaN }
 
-  /** Lamps above the track of a ride. */
+  /** The lamps along a ride. Those on the map stand in the chunks; the invented ones between them are drawn here. */
   setRide(ride: Ride) {
     this.last = NaN
-    if (this.lamps) {
-      this.lamps.removeFromParent()
-      for (const o of this.lamps.children as (THREE.InstancedMesh | THREE.LineSegments)[]) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() }
+    if (this.hung) {
+      this.hung.removeFromParent()
+      for (const o of this.hung.children as (THREE.InstancedMesh | THREE.LineSegments)[]) { o.geometry.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() }
     }
-    const n = Math.floor(ride.length / SPACING), g = this.lamps = new THREE.Group()
-    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.27, 10, 5).scale(1, .55, 1), this.bulb, n), m = new THREE.Matrix4(), span: number[] = []
-    for (let i = 0; i < n; i++) {
-      const s = (i + .5) * SPACING, p = ride.point(s), a = ride.point(s - 1), b = ride.point(s + 1), l = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    this.lamps = lampsAlong(ride.length, ride.data.lamps ?? [], s => { const p = ride.point(s); return { ...p, z: p.z + HEIGHT } })
+    const invented = this.lamps.filter(l => !l.real), g = this.hung = new THREE.Group()
+    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.27, 10, 5).scale(1, .55, 1), bulb, invented.length), m = new THREE.Matrix4(), span: number[] = []
+    invented.forEach(({ s }, i) => {
+      const p = ride.point(s), a = ride.point(s - 1), b = ride.point(s + 1), l = Math.hypot(b.x - a.x, b.y - a.y) || 1
       bulbs.setMatrixAt(i, m.makeTranslation(p.x, p.z + HEIGHT, -p.y))
       const x = (b.y - a.y) / l, y = -(b.x - a.x) / l
       for (const [from, to] of [[-9, 0], [0, 9]]) for (const k of [from, to]) span.push(p.x + x * k, p.z + HEIGHT + .15 + Math.abs(k) * .08, -(p.y + y * k))
-    }
+    })
     g.add(bulbs, new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(span), 3)), this.wire))
     this.root.add(g)
   }
@@ -106,7 +110,7 @@ export class Atmosphere {
     this.switchTo(night)
     this.power = lampsAt(elevation)
     this.head.intensity = 55 * this.power
-    this.bulb.color.lerpColors(BULB_OFF, BULB_ON, this.power).multiplyScalar(night ? 1 : Math.min(1, .4 + l.ambient / 4))
+    bulb.color.lerpColors(BULB_OFF, BULB_ON, this.power).multiplyScalar(night ? 1 : Math.min(1, .4 + l.ambient / 4))
     windows.share.value = windowsAt(clock)
     windows.glow.value = Math.min(1, Math.max(0, (3 - elevation) / 6))
     cabin.value = Math.min(1, Math.max(0, (6 - elevation) / 8))
@@ -133,15 +137,17 @@ export class Atmosphere {
   centre(camera: THREE.Camera) { this.sky.position.copy(camera.position) }
 
   /** Moves sun and lamps along with the tram. */
-  follow(ride: Ride, s: number) {
+  follow(s: number) {
     if (!this.power) return
-    const n = Math.floor(ride.length / SPACING), first = Math.ceil((s - BEHIND) / SPACING - .5)
+    const { lamps } = this, first = Math.max(0, lamps.findIndex(l => l.s >= s - BEHIND))
+    // Each light takes over the next lamp ahead when the first one is far enough behind; both are dark then, so that nothing jumps.
+    const from = first ? lamps[first - 1].s : -Infinity, begun = lamps.length ? (s - BEHIND - from) / (lamps[first].s - from) : 0
     for (let i = first; i < first + LIT; i++) {
-      const o = this.street[((i % LIT) + LIT) % LIT], at = (i + .5) * SPACING, q = ride.point(at), d = at - s
-      o.position.set(q.x, q.z + HEIGHT - .3, -q.y)
-      // fade at both ends of the lit stretch, so that no lamp jumps
-      const edge = Math.min(d + BEHIND, LIT * SPACING - BEHIND - d) / 24
-      o.intensity = i < 0 || i >= n ? 0 : 130 * this.power * Math.min(1, Math.max(0, edge))
+      const o = this.street[i % LIT], l = lamps[i]
+      if (!l) { o.intensity = 0; continue }
+      o.position.set(l.x, l.z - .3, -l.y)
+      const share = i === first ? (l.s - s + BEHIND) / 24 : i === first + LIT - 1 && first ? begun : 1
+      o.intensity = 130 * this.power * Math.min(1, Math.max(0, share))
     }
   }
 }
