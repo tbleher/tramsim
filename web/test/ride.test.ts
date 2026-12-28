@@ -30,7 +30,9 @@ function check(ride: Ride) {
   for (let t = .1; t <= ride.duration; t += .1) {
     const q = ride.at(t)
     assert.ok(q.s >= p.s - 1e-6, `rolls backwards at ${t}`)
-    assert.ok(Math.abs(q.s - p.s) <= 14 * .1 + 1e-6, `jumps at ${t}`)
+    // only buses, and only between stops far apart, may be faster than 50 km/h
+    const k = p.stop, far = ride.data.bus && ride.data.stops[k].s - ride.data.stops[k - 1]?.s > 2000       // stop: the next one
+    assert.ok(Math.abs(q.s - p.s) <= (far ? 80 / 3.6 : 14) * .1 + 1e-6, `${ride.data.line} jumps at ${t}`)
     assert.ok(Math.abs(q.v - p.v) <= .1 * 1.2 + 1e-6, `jerks at ${t}: ${p.v} to ${q.v}`)
     p = q
   }
@@ -189,7 +191,7 @@ test('built lines run to time and stay on the ground', { skip: noData }, () => {
     const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')))
     check(r)
     const late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
-    assert.ok(Math.max(...late) < (l.line === 'N81' ? 600 : l.bus && l.line.startsWith('N') ? 200 : l.bus ? 160 : 60), `${l.file}: late by ${late.map(Math.round)}`)
+    assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : l.bus && l.line.startsWith('N') ? 200 : l.bus ? 165 : 60), `${l.file}: late by ${late.map(Math.round)}`)
     for (let s = 5; s < r.length - 5; s += 5) {
       const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
       assert.ok(Math.abs(slope) < .09, `${l.file}: slope ${slope} at ${s}`)
@@ -215,10 +217,10 @@ test('a trip can serve a part of the route', () => {
 test('every departure of the week can be driven', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const usual = new Map<string, string[]>()              // the first ride of a direction has all stops, variants fewer
-  const daily = new Map<string, number[]>()              // departures of all variants together
+  const daily = new Map<string, number[]>()              // departures of a direction, with all variants and branches
   for (const l of index.lines) {
-    const way = `${l.line} from ${l.from} to ${l.to}, ${l.file.replace('b.json', '.json')}`, all = usual.get(way) ?? l.stops
-    usual.set(way, all)
+    const ride = l.file.replace('b.json', '.json'), way = l.file.replace(/^line_(.+)_(\d).*/, '$1 direction $2'), all = usual.get(ride) ?? l.stops
+    usual.set(ride, all)
     assert.deepEqual(sameStops(all, l.stops).filter(k => k >= 0), l.stops.map((_: string, k: number) => k), `${l.file}: not a part of the usual stops`)
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
     assert.equal(table.days.length, 8)
@@ -230,24 +232,25 @@ test('every departure of the week can be driven', { skip: notAll }, () => {
       daily.set(way, sums)
       if (night && (day === 4 || day === 5)) assert.ok(list.length > trips(table, 0).length, `${l.file}: more trams at the weekend`)
       for (const t of list) {
-        assert.ok(night ? t.start > 24.5 * 3600 && t.start < 29.5 * 3600 : t.start > 4 * 3600 && t.start < 28 * 3600, `${l.file}: leaves at ${t.start / 3600} h`)
+        assert.ok(night ? t.start > (l.regional ? 24 : 24.5) * 3600 && t.start < (l.regional ? 31.5 : 29.5) * 3600 : t.start > 4 * 3600 && t.start < 28 * 3600, `${l.file}: leaves at ${t.start / 3600} h`)
         assert.ok(t.first >= 0 && lastStop(t) < data.stops.length && t.times.length >= 4, `${l.file}: stops of a trip`)
         if (seen.has(t.times)) continue               // same running times, other hour
         seen.add(t.times)
         const r = new Ride(withTrip(data, t)), late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
-        // the timetable is too tight for many buses: 1.9 km in 90 s on line 150, 560 m in 30 s on line 135, and night buses with 30 s from stop to stop (N79);
-        // N81 has 58 minutes for 29 km and 53 stops, really it only stops on request
-        assert.ok(Math.max(...late) < (l.line === 'N81' ? 600 : l.bus && night ? 200 : l.bus ? 160 : 90), `${l.file}: late by ${Math.max(...late)} s`)
+        // the timetable is too tight for many buses: 1.9 km in 90 s on line 150, 560 m in 30 s on line 135, night buses with 30 s from stop to stop (N79), and 853 has 0 s for 274 m;
+        // N80 and N81 have 54 and 58 minutes for 29 km and over 50 stops, really they only stop on request
+        assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : l.bus && night ? 200 : l.bus ? 165 : 90), `${l.file}: late by ${Math.max(...late)} s`)
       }
     }
   }
-  // some do not run on Sundays; at weekends nearly all buses of line 163 leave the built route; some buses only run from Monday to Friday, some night buses only in the nights to Saturday and Sunday
-  const workdays = ['233', '133', '149', '150', '151', '167', '186', '189'], noSunday = ['851', '857', '136', '158', '170', '191', 'X36'], weekend = ['N71', 'N75', 'N76', 'N77', 'N78', 'N79']
-  const few: Record<string, number> = { 157: 5, N80: 0, N81: 0 }         // more trips than this on every day
+  // some only run from Monday to Friday, some not on Sundays, some night buses only in the nights to Saturday and Sunday
+  const workdays = '133 149 150 151 167 186 189 264 269 295 853 855 856'.split(' '), noSunday = '136 158 170 191 233 719 851 857 X36'.split(' '), weekend = 'N71 N75 N76 N77 N78 N79'.split(' ')
+  const few: Record<string, number> = { 157: 5, 853: 4, 856: 4, N80: 0, N81: 0 }         // more trips than this on every day
   for (const [way, sums] of daily) {
-    if (/^(159|O7) /.test(way)) { assert.ok(sums[way.startsWith('O7') ? 6 : 0] > 10, `${way}: trips per day ${sums}`); continue }      // 159 has one trip on Sundays, O7 runs on some Sundays
-    const line = way.match(/^[NOX]?\d+/)![0], runs = sums.map((_, d) => weekend.includes(line) ? d === 4 || d === 5 : workdays.includes(line) ? d < 5 : noSunday.includes(line) || /^(143 from Freiham|175 from Ludwigsfeld)/.test(way) ? d < 6 : true)
-    sums.forEach((n, d) => assert.ok(runs[d] ? n > (few[line] ?? (line.startsWith('N') ? 2 : line === '163' && d > 4 ? 0 : 10)) : n === 0, `${way}: trips per day ${sums}`))
+    const line = way.split(' ')[0]
+    if (line === '159' || line === 'O7') { assert.ok(sums[line === 'O7' ? 6 : 0] > 10, `${way}: trips per day ${sums}`); continue }      // 159 has one trip on Sundays, O7 runs on some Sundays
+    const runs = sums.map((_, d) => weekend.includes(line) ? d === 4 || d === 5 : workdays.includes(line) ? d < 5 : noSunday.includes(line) ? d < 6 : true)
+    sums.forEach((n, d) => assert.ok(runs[d] ? n > (few[line] ?? (line.startsWith('N') ? 2 : 10)) : n === 0, `${way}: trips per day ${sums}`))
   }
 })
 test('all chunk files are intact', { skip: noData }, () => {
@@ -304,15 +307,15 @@ test('trams drive through the turning loops to the next departure', { skip: notA
     }
     if (follows(files, i) < 0) without.push(`${data.line} ${data.stops[0].name}`)
   })
-  assert.deepEqual(without, ['14 Willibaldplatz', '16 Effnerplatz'])       // no loop mapped within reach
+  assert.deepEqual(without, ['20 Hochschule München', '25 Großhesseloher Brücke'])       // the first arrives on the other track, no ride ends at the second
 })
 test('traffic lights always let the tram pass and never jump', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   const next: Record<CarState, CarState[]> = { green: ['yellow'], yellow: ['red'], red: ['redyellow'], redyellow: ['green', 'yellow'] }
   for (const l of index.lines) for (const early of [false, true]) {
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
-    const r = new Ride(early ? withTrip(data, trips(table, l.line === 'O7' ? 6 : l.bus ? 4 : 0)[0]) : data), LEN = lengthOf(data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
-    assert.ok(lights.length > (r.length < 3000 ? 0 : l.line === '233' ? 1 : 3), l.file)        // 233 mostly takes the Föhringer Ring
+    const r = new Ride(early ? withTrip(data, table.days.map((_: number, day: number) => trips(table, (day + 4) % 8)[0]).find(Boolean)) : data), LEN = lengthOf(data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
+    assert.ok(lights.length > (r.length < 3000 ? 0 : l.line === '233' ? 1 : l.line === '855' ? 2 : 3), l.file)        // 233 mostly takes the Föhringer Ring, 855 stays in Puchheim
     lights.forEach((x, i) => { if (i) assert.ok(x.s > lights[i - 1].s, `${l.file}: signals out of order`) })
     // a waiting tram has its signal ahead of it
     for (const x of lights) for (const s of r.data.stops) assert.ok(Math.abs(s.s + LEN / 2 - x.s) > 1, `${l.file}: signal at the front of the tram, ${s.name}`)

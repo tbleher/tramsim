@@ -25,6 +25,7 @@ export interface State {
 }
 
 const ACCEL = 1.0, BRAKE = 1.1, V_MAX = 50 / 3.6, LATERAL = 0.9, V_MIN = 2.5
+const V_COUNTRY = 80 / 3.6, FAR = 2000        // buses between two stops further apart than this, if they would be late with V_MAX
 const DWELL = 20            // planned time with open doors, s
 const MIN_DWELL = 12        // when late
 const V_LOOP = 5            // m/s on average in a turning loop
@@ -101,6 +102,7 @@ export class Ride extends Track {
       return { t0, t1: t0 + times[n], s0, times, v, ds }
     }
     let lo = V_MIN, hi = V_MAX, best = run(hi)
+    if (this.data.bus && s1 - s0 > FAR && best.t1 - t0 > target) best = run(hi = V_COUNTRY)
     if (best.t1 - t0 < target) {
       for (let k = 0; k < 24; k++) {
         const mid = (lo + hi) / 2
@@ -115,7 +117,7 @@ export class Ride extends Track {
     const a = this.point(s - 8), b = this.point(s), c = this.point(s + 8)
     let turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)
     turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))
-    return Math.max(V_MIN, Math.min(V_MAX, Math.sqrt(LATERAL * 8 / Math.max(turn, 1e-4))))
+    return Math.max(V_MIN, Math.sqrt(LATERAL * 8 / Math.max(turn, 1e-4)))
   }
 
   at(t: number): State {

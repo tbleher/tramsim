@@ -33,7 +33,7 @@ can be tested without a browser.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`),
-  93 bus lines (`BUS_LINES`) and 9 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
+  93 bus lines (`BUS_LINES`) and 23 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes about 20 minutes without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
@@ -72,14 +72,15 @@ blocks (function code 53001).
 
 ## Rides and timetable
 
-- The tram's position is a pure function of time (`web/src/model/ride.ts`), planned from the timetable.
+- The tram's position is a pure function of time (`web/src/model/ride.ts`), planned from the timetable. Top speed is 50 km/h; buses go up to 80 between stops more than
+  2 km apart where they would be late otherwise (`V_COUNTRY`), as on the country road of X850.
 
 Departures: `times_*.json` per ride holds all trips for Monday to Sunday and "Feiertag" (`timetable()`; read by
 `web/src/model/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
 regular week with most trips along the built route, because building sites change the timetable. Only trips over
 the built route are offered, whole or in part (`on_route()`): a profile in `times_*.json` has the stop where it begins (`first`)
-and its length says where it ends; diversions are left out. Trips that leave the route near its end and go on (55 to Putzbrunn,
-16 to St. Emmeram) have their real destination in `beyond` and vanish where they leave it. Everywhere except in `Ride` and `main.ts`
+and its length says where it ends; diversions are left out. Trips that leave the route near its end and go on (some of
+line 160) have their real destination in `beyond` and vanish where they leave it. Everywhere except in `Ride` and `main.ts`
 after boarding, stops are counted along the whole route; `withTrip()` cuts the stops down to those of the trip. If at least 20 trips a day between the same ends leave
 out some stops, they are a ride of their own, a variant (`line_50_0b.json`): line 50 skips Feringastraße Ost and its detour on
 Sundays and holidays. Variants come last in `index.json`; the start page shows one card per direction for all of them (`rideCard()`). Times after midnight belong to the day
@@ -112,11 +113,13 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
 - Road bridges carry the bus (`Bridges.road()`). `_bus_decks()` builds one deck from ramp to ramp where there was none
   (above the tram) or several uneven ones. Its tunnels are opened up like those of the trams (`dug`); trams and buses above
   them run on the lid, which also covers the ramp where a bus crosses there. Trenches of pedestrian underpasses across
-  the road are filled.
+  the road are filled, but not near its own tunnels or below bridges (`_under()`), where the road dips itself. Bridges that DGM1 shows as solid ground
+  between two low pieces of road are taken off first (`_below_bridges()`).
 - DGM1 includes railway bridges above roads and old building pits: `_even_road()` levels steep humps and hollows of the bus
   lanes and lets the road dip below low bridges.
 - If the MVG shape would need more than 75 km/h between stops (line 50), the usual OSM route is taken.
 - Never buffer the union of all bus lanes at once, it takes many minutes: `widened()`.
+- The deck above an underpass ends a little beyond its entrance: `drive()` never takes it for the bus that goes below, and `ease()` never fills that dip.
 - `ease()` runs last and spreads steps where the lanes meet bridges, lids and dug-out roads over the ground before them. Tunnels
   are dug out along the bus lane where the road bends just outside (`lanes` in `_axis()`, `_dig_mouths()`). `drive()` is the height of a bus.
 - Where MVG does not know the road, its shape is a straight line across country (132, 159): `on_roads()` takes the way of the OSM route there.
@@ -126,6 +129,9 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
 - `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
   whose places are exchanged in the MVG data. `with_ends()` adds what the MVG shape lacks at its ends, from OSM; a shape that
   turns back on itself is replaced by the OSM route, or, if none fits as a whole, only the detour by the way of any line there (N40).
+- Lines that split (`BRANCHES`): a course with ends of its own is a ride of its own, a branch (`line_29_0c.json`), with its own card on the start page. `ENDS`
+  makes the longest course the whole route, so that shorter trips are parts of it. The build logs the trips that no ride covers ("left out", "cut short");
+  look at them after a change of the timetable.
 - Regional buses (`REGIONAL_LINES`, `regional: true`) are not in the MVG timetable but in that of the transport association MVV: `load_gtfs()` reads both with
   `read_feed()`. Take MVV's file with shapes, the usual one has none. The numbers of the stops are the same; where the names differ, MVG's are used (`common_names()`),
   so that connections and displays see one stop. Their OSM routes are asked for separately, as many companies drive them. Colours: `COATS` in `bus.ts`, invented.

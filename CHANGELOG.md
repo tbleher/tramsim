@@ -5,6 +5,12 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 ## 2026-12-28
 
 - "Fehler melden" during a ride: sends a text, a picture and the details of the moment by mail, with a link that brings the same moment back.
+- Buses drive up to 80 km/h between far stops; roads below bridges and between two tunnels no longer rise (Offenbachstraße, Verdistraße),
+  and there are no steps where roads meet bridges.
+- 14 more regional buses: 260, 264, 267, 269, 295, 701, 711, 719, 744, 853, 855, 856, X850 and N272
+  (133 lines, 300 rides in all, 6853 chunks, 198 MB).
+- Lines run to their real ends: 14 to Pasing, 16 to St. Emmeram, 29 to Moosach, 55 to Putzbrunn, 160 to Karlsfeld and Waldfriedhof, 172 to Am Hart, 180 to
+  Berduxstraße, 182, 194, 195, N40, N41, N45 and N80. Lines that split have a ride for each branch, also 20, 25, 101, 141, 143, 162, 163, 164, 175, 191 and 233.
 - Nine regional buses from the timetable of the MVV: 710 from Moosach to Dachau, 232 and 233 in Unterföhring, 830 and 854 in Puchheim, 851 and 857 to 859 in
   Germering, with a group "Regional" on the start page (238 rides in all, 5744 chunks, 176 MB).
 - `npm run dev` finds the files of a new data build without a restart.

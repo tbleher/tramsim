@@ -1,19 +1,19 @@
 # Known limitations
 
 What is missing, simplified or invented, so that it can be picked up later. Remove an entry when it is solved.
+Ideas for more open data are in [ideas.md](ideas.md).
 
 ## Trams and timetable
 
-- **Two ends without a turning loop**: line 14 at Willibaldplatz and line 16 at Effnerplatz. No loop is mapped within
-  reach (the timetable follows a building site there), so trams still appear and vanish at these stops.
+- **Two places where short trips do not turn round**: line 20 at Hochschule München, where trams arrive on one track and leave on the other, and line 25 at
+  Großhesseloher Brücke. They appear and vanish there.
 - **Which tram takes which trip is guessed** at the ends of the lines: the one that arrived last leaves next. A tram that
   finds the place taken, or would wait more than 25 minutes, vanishes after arriving.
 - **Diversions are left out**, both from the departures on offer and from the other trams and the displays.
 - **Trams and buses on a part of the route appear and vanish on the line** at their first and last stop, for example trams of
   line 25 at Großhesseloher Brücke. In reality they turn round there, and some use another platform of the stop.
-- **Some trips really go further**: most of line 55 to Putzbrunn, some of line 16 to St. Emmeram. Signs and displays show the real
-  destination, but in the game these rides end where they leave the built route, at Waldheimplatz and Effnerplatz. In the
-  opposite direction they begin where they join it.
+- **A few trips really go further**: some of line 160 between Waldfriedhof or Gräfelfing and Allach. Signs and displays show the real destination, but in the game
+  they end or begin where they leave the built route.
 - **No live data**: delays and cancellations are not shown. Findings and open questions are in [live-mode.md](live-mode.md).
 - **Nights around public holidays**: the night after a holiday has its real timetable, but the night before one is that of the
   weekday, without the extra night trams. Around a holiday, other trams follow an ordinary weekday.
@@ -32,22 +32,19 @@ What is missing, simplified or invented, so that it can be picked up later. Remo
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
 - **Four of the 97 bus lines are missing**: E162, E183, E185 and E220 are left out for now: they have only a few trips each.
-- **Only nine regional buses are built**, those with all their stops in the city that was there already (232, 233, 710, 830, 851, 854, 857, 858, 859). 18 more
-  have at least half of their stops there, about 70 others only touch it. The colours of these buses are invented, and their length follows the same rule as for the city buses.
-- **Line 233 only runs from Monday to Friday here**: on Saturdays it ends at another stop, Unterföhring station, which is not built.
+- **Only 23 regional buses are built**, those with at least half of their stops in the city that the other lines had already. About 70 others only touch it. Of those that
+  would fit, 211V, 270V and 702 are left out, school buses with single trips, and 8500, which only runs on request. The colours of these buses are invented, and their length follows the same rule as for the city buses.
 - **Line O7 (Giesing to the MVG Museum) runs every Sunday here**, really only on the second and fourth Sunday
   of a month. OSM names a club for old buses as one of its operators, so other buses may run there.
 - **Each line has one length of bus**: 18 m where buses come every 10 minutes at busy times, 12 m where they come every 20 minutes
   at best (134, 136, 140, 144, 149, 157, 159, 165, 167, 170, 171, 174, 176, 178,
-  182, 186 to 191, 194, 196, 198, 199, 232, 710, 851, 854, 857 to 859, X80, O7 and the night buses), 8 m on lines 135 and 158.
-- **Line 163 is only built between Allach and Dessauerstraße**; its trips to Krautheimstraße are cut short or missing,
-  so that from Dessauerstraße only one or two are left on a Saturday or Sunday.
+  182, 186 to 191, 194, 196, 198, 199, X80, O7, the night buses and all regional ones but 233, 264, 719 and 830), 8 m on lines 135 and 158.
 - **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
 - **Some buses run up to two and a half minutes late, night buses up to three**, because their timetable is too tight: night buses and lines 135, 164, 181, 188 and 189,
-  and a little on others. N81 gets nearly ten minutes late: here it stops at all 53 stops, really only on request.
+  and a little on others. N80 and N81 get about ten minutes late: here they stop at all of their more than 50 stops, really only on request.
 - **Indicators go by the shape of the way**, because the data does not say where roads meet: a very tight bend of a road counts as a turn, and a
   slight turn without a traffic light is not signalled. Vehicles more than 110 m away show none.
-- **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 163, 167, 851, 858 and N41.
+- **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 160, 162, 163, 164, 167, 233, 260, 269, 719, 851, 853, 856, 858, X850, N41 and N272, some of them where the bus turns round on the spot.
 - **Each ride loads the routes and timetables of all lines near it** for the other vehicles, about 2.3 MB, up to 5 MB on long rides through
   the middle of the city. What has been loaded is used again for the next rides.
 - **A bus always has green**, also where a tram crosses at the same moment.

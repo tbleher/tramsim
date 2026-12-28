@@ -24,12 +24,17 @@ class Bridges:
         self.decks, self.carries, self.lids, floors = [], [], {}, []
         self.tracks = unary_union([l for l, _ in osm["tram"]])
         self._fill_holes([l for l, _ in osm["tram"]])
+        for piece, a, b in [x for p in buses for x in self._below_bridges(p, structures)]:      # first find them all: two lanes share a bridge
+            self._reshape(piece.buffer(7, cap_style="flat"), lambda x, y, old: min(old, float(np.interp(piece.project(Point(x, y)), [0, piece.length], [a, b]))))
         for p in buses:              # trenches of pedestrian underpasses across the whole road
             h = terrain.h(p["xy"][:, 0], p["xy"][:, 1])
             k = int(12 / TRACK_STEP)
             view = lambda a, g, pad: g(np.lib.stride_tricks.sliding_window_view(np.pad(a, k, constant_values=pad), 2 * k + 1), axis=1)
             hole = view(view(h, np.max, -np.inf), np.min, np.inf) - h
-            deep = np.flatnonzero((hole > .4) & (hole < 3) & ~p["bridge"])
+            # not where the road itself goes below something: it dips there, and between two tunnels it sees the sky for a moment
+            low = p["below"] | self._under(p["xy"], h, structures)
+            low = np.convolve(low, np.ones(2 * int(30 / TRACK_STEP) + 1), "same") > 0
+            deep = np.flatnonzero((hole > .4) & (hole < 3) & ~p["bridge"] & ~low)
             for run in np.split(deep, np.flatnonzero(np.diff(deep) > 4) + 1) if len(deep) else []:
                 part = p["xy"][max(0, run[0] - 8):run[-1] + 9]
                 log(f"  trench across the bus lane filled, {hole[run].max():.1f} m deep, at {part[len(part) // 2].round()}")
@@ -112,6 +117,15 @@ class Bridges:
         self.tree = STRtree([d[0] for d in self.decks]) if self.decks else None
         self.ease(buses)
 
+    @staticmethod
+    def _under(xy, h, structures):
+        """Which points of a lane are below a bridge of the building model."""
+        out, line = np.zeros(len(xy), bool), LineString(xy)
+        for base, top in structures:
+            if base.intersects(line):
+                out |= shapely.contains_xy(base, xy[:, 0], xy[:, 1]) & (top - h > 2.5)
+        return out
+
     def ease(self, buses):
         """See _ease(). Lines that share a road change it for each other, so it takes a few rounds."""
         if not buses:
@@ -158,12 +172,13 @@ class Bridges:
     def drive(self, p):
         """Height of a bus along its path, and where it is that of a bridge or a lid, not of the ground."""
         out = []
-        for (x, y), on, low in zip(p["xy"], p["bridge"], p["below"]):
+        mouth = np.convolve(p["below"], np.ones(9), "same") > 0        # the lid of its own underpass reaches a little over the road before it
+        for (x, y), on, low in zip(p["xy"], p["bridge"], mouth):
             if on and (d := self.road(x, y)) is not None or not low and (d := self.lid(x, y)) is not None:
                 out.append((d, True))
                 continue
             z, d = float(self.terrain.h(x, y)), self.at(x, y)
-            deck = d is not None and 0 < d - z < 3.5         # beside a tram on its deck above a trench, the bus uses that deck too
+            deck = not low and d is not None and 0 < d - z < 3.5         # beside a tram on its deck above a trench, the bus uses that deck too
             out.append((d if deck else z, deck))
         return np.array([h for h, _ in out]), np.array([f for _, f in out], bool)
 
@@ -172,7 +187,8 @@ class Bridges:
 
         h, fixed: from drive(); points, level: where all buses drive; other roads at another height are left alone. Returns what was changed."""
         out = []
-        steep = np.flatnonzero(np.abs(np.gradient(gauss(h, 2.0), TRACK_STEP)) > .08)
+        jump = np.abs(np.diff(h, append=h[-1:])) > .5              # over a single point, too short for the slope
+        steep = np.flatnonzero((np.abs(np.gradient(gauss(h, 1.2), TRACK_STEP)) > .08) | jump)
         for run in np.split(steep, np.flatnonzero(np.diff(steep) > 40) + 1) if len(steep) else []:
             i, j = max(0, run[0] - 40), min(len(h), run[-1] + 41)
             a, f, n = h[i:j], fixed[i:j], np.arange(j - i)
@@ -180,7 +196,8 @@ class Bridges:
                 continue
             near = np.lib.stride_tricks.sliding_window_view
             full = near(np.pad(near(np.pad(a, 4, mode="edge"), 9).max(1), 4, mode="edge"), 9).min(1)
-            old, a = a, np.where(f | (full - a < .3), a, full)                 # first fill what is only a narrow gap, such as a canal
+            own = np.convolve(p["below"][i:j], np.ones(17), "same") > 0             # the dip of its own underpass is no gap
+            old, a = a, np.where(f | own | (full - a < .3), a, full)          # first fill what is only a narrow gap, such as a canal
             far = np.abs(np.subtract.outer(n, n)) * .065 * TRACK_STEP
             new = ((a[None] - far).max(1) + (a[None] + far).min(1)) / 2
             if f.any():
@@ -191,13 +208,16 @@ class Bridges:
                 k, m = max(0, part[0] - 1), min(len(n) - 1, part[-1] + 1)
                 piece = LineString(p["xy"][i + k:i + m + 1])
                 area = piece.buffer(6)
-                area = area.difference(unary_union([self.decks[q][0] for q in self.tree.query(area)] if self.tree else []))
+                over = [q for q in self.tree.query(area) if self.decks[q][0].intersects(area)] if self.tree else []
+                # the grid points just below the end of a bridge belong to it: they pull down the ground beside it
+                area = area.difference(unary_union([self.decks[q][0].buffer(-GRID - .5) for q in over]))
                 wish = lambda q: float(np.interp(piece.project(q) / TRACK_STEP, np.arange(m - k + 1), new[k:m + 1]))
-                other = [points[q].buffer(5) for q in tree.query(area, predicate="dwithin", distance=5) if foreign(q) and abs(level[q] - wish(points[q])) > 2]
+                ours = lambda q: any(piece.dwithin(points[q], 1) and 0 <= w < len(points) and piece.dwithin(points[w], 1) for w in (q - 4, q + 4))    # another ride on the same lane
+                other = [points[q].buffer(5) for q in tree.query(area, predicate="dwithin", distance=5) if foreign(q) and abs(level[q] - wish(points[q])) > 2 and not ours(q)]
                 area = area.difference(unary_union(other))
                 if area.is_empty:
                     continue
-                self._reshape(area, lambda x, y, old: wish(Point(x, y)))
+                self._reshape(area, lambda x, y, old: min([wish(Point(x, y)), *(self.height(q, x, y) - .08 for q in over if self.decks[q][0].contains(Point(x, y)))]))
                 log(f"  ground eased for {(m - k) * TRACK_STEP:.0f} m, up to {np.abs(new - old)[k:m + 1].max():.1f} m, at {p['xy'][i + (k + m) // 2].round()}")
                 out.append(area)
         return out
@@ -218,6 +238,25 @@ class Bridges:
                     for b in (int(j), int(j) + 1):
                         if 0 <= b < t.g.shape[0] and 0 <= a < t.g.shape[1]:        # rails can reach beyond the area
                             t.g[b, a] = max(t.g[b, a], full[k])
+
+    def _below_bridges(self, p, structures):
+        """Where the terrain model shows a bridge above the road as solid ground, and the road is much lower close by on both sides:
+        (line, height of the road at its two ends)."""
+        xy, near = p["xy"], int(12 / TRACK_STEP)
+        out, line = [], LineString(xy)
+        for base, top in structures:
+            if not base.intersects(line):
+                continue
+            h = self.terrain.h(xy[:, 0], xy[:, 1]).astype(float)
+            high = np.flatnonzero(shapely.contains_xy(base.buffer(3), xy[:, 0], xy[:, 1]) & (np.abs(h - top) < 2) & ~p["bridge"] & ~p["below"])
+            for run in np.split(high, np.flatnonzero(np.diff(high) > 1) + 1) if len(high) else []:
+                a, b = max(0, run[0] - near), min(len(xy), run[-1] + near + 1)
+                i, j = a + int(np.argmin(h[a:run[0] + 1])), run[-1] + int(np.argmin(h[run[-1]:b]))
+                if not (max(h[i], h[j]) < top - 3.5) or abs(h[i] - h[j]) > .08 * TRACK_STEP * (j - i):
+                    continue
+                out.append((LineString(xy[i:j + 1]), h[i], h[j]))
+                log(f"  bridge taken off the road, {(j - i) * TRACK_STEP:.0f} m long, at {xy[(i + j) // 2].round()}")
+        return out
 
     def _even_road(self, p, structures):
         """Take out what no road does: DGM1 includes the bridges above it, trenches of underpasses, and pits of old building sites.
@@ -284,6 +323,10 @@ class Bridges:
                 if not axis or any(d.intersects(line) for i, (d, _) in enumerate(self.decks) if self.carries[i]):
                     log(f"  bus bridge left as it is at {xy[len(xy) // 2].round()}")
                     continue
+                known = [v for v in h if v is not None]
+                if known and np.median(known) - max(axis[1:]) > 2:        # the ends were looked for down in a cutting: keep the height of the other lane
+                    best = max(old, key=lambda i: self.decks[i][0].intersection(line).length)
+                    axis = (axis[0], *(self.height(best, *axis[0].interpolate(f, normalized=True).coords[0]) for f in (0, 1)))
                 pieces = [osm["bridge_ways"][i] for i in ways.query(line, predicate="dwithin", distance=8)]
                 pieces = [l.buffer(w / 2 + 2, cap_style="flat") for l, w, rank in pieces if rank and l.intersection(line.buffer(8)).length > .6 * l.length]
                 poly = unary_union([line.buffer(3.5, cap_style="flat"), *pieces, *(self.decks[i][0] for i in old), *self._ends(axis[0], 5)]).buffer(.05)
@@ -341,6 +384,9 @@ class Bridges:
             for k in even:
                 if (h[k] - h[best] if up else h[best] - h[k]) > 1:
                     best = k
+            gap = int(np.argmin(h[:16]))                       # a short stretch of open sky between two tunnels
+            if not up and h[best] - h[gap] > 3:
+                best = gap
             return points[:best + 1] if lanes else [points[best]], h[best]
         c = np.array(l.coords)
         (a, ha), (b, hb) = firm(c[0], c[1]), firm(c[-1], c[-2])

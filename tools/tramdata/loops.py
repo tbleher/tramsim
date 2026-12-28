@@ -87,17 +87,21 @@ def add_loops(paths):
         l = curve([p, *(n for n in nodes if math.dist(n, p) > 1 and math.dist(n, q) > 1), q], at(a, s - 6), at(b, t + 6))
         return (list(l.coords)[1:-1], l.length) if l.length < LOOP_MAX else None
 
-    links = {k: link(k, o) for k in by if (o := (k[0], "1" if k[1] == "0" else "0")) in by}
+    def back(k):
+        """The opposite direction, best of the same branch."""
+        d = "10"[int(k[1][0])]
+        return o if (o := (k[0], d + k[1][1:])) in by else (k[0], d)
+
     part = lambda l, a, b: list(shapely.ops.substring(l, max(0, a), min(l.length, b)).coords) if b - a > .1 else []
     for k, p in by.items():
-        o = (k[0], "1" if k[1] == "0" else "0")
+        o = back(k)
         s, l = stops_of[k], line_of[k]
         if o not in by:
             continue
         other, sr = line_of[o], stops_of[o]
         # arriving from the opposite direction
-        if links[o]:
-            pts, length = links[o]
+        if way := link(o, k):
+            pts, length = way
             stop = sr[-1] if pts or length > 1.5 else min(sr[-1], other.project(Point(at(l, s[0]))) - 1)
             before = LineString(part(other, stop - OVERLAP, stop) + pts + [at(l, s[0])])
             before = part(before, before.length - OVERLAP, before.length)[:-1]
@@ -105,8 +109,8 @@ def add_loops(paths):
             before = part(l, 0, s[0])[:-1]
         middle = part(l, s[0], s[-1])
         turn = None
-        if links[k]:
-            pts, length = links[k]
+        if way := link(k, o):
+            pts, length = way
             drive = bool(pts) or length > 1.5
             go = sr[0] if drive else max(sr[0], other.project(Point(at(l, s[-1]))) + 1)
             after = pts + part(other, go, go + OVERLAP)
@@ -131,4 +135,4 @@ def add_loops(paths):
         p["turn"] = place(ends[-1], at(other, sr[0])) if turn else None
         p["s"], p["xy"] = [place(lead + v - s[0], at(l, v)) for v in s], xy
         name = p["stops"][-1]["name"]
-        log(f"line {k[0]} direction {k[1]}, {name}: " + (f"turns, {turn:.0f} m" if turn else "ends where the next ride starts" if links[k] else "NO turning loop"))
+        log(f"line {k[0]} direction {k[1]}, {name}: " + (f"turns, {turn:.0f} m" if turn else "ends where the next ride starts" if way else "NO turning loop"))

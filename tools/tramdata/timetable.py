@@ -3,7 +3,7 @@ import collections, csv, datetime, io, sys, zipfile
 
 import numpy as np
 
-from .config import BUS_LINES, ENDS, GTFS_URL, RAW, REGIONAL_LINES, REGIONAL_URL, SWAPPED, TO_UTM, log
+from .config import BRANCHES, BUS_LINES, ENDS, GTFS_URL, RAW, REGIONAL_LINES, REGIONAL_URL, SWAPPED, TO_UTM, log
 from .downloads import download
 
 
@@ -39,7 +39,8 @@ def common_names(rows):
 def read_feed(path, lines, called=None):
     """For each (line, direction): the trip on the most used shape nearest noon.
 
-    A direction like "0b" is a variant: the trips between the same ends that leave out some of the stops.
+    A direction like "0b" is a variant: the trips between the same ends that leave out some of the stops. One like "0c" is a branch, with
+    ends of its own (BRANCHES).
     called: names to use for stops in place of those in the timetable (for MVV)."""
     rows, z = rows_of(path), zipfile.ZipFile(path)
     kinds = lambda line: ("3",) if line in REGIONAL_LINES else ("700", "702") if line in BUS_LINES else ("0", "900")
@@ -104,6 +105,18 @@ def read_feed(path, lines, called=None):
         for t in fewer:
             trips[t] = variant, *trips[t][1:]
         log(f"line {key[0]} direction {key[1]}: variant without {', '.join(n for n in all_ if n not in course)}")
+    for line, branches in BRANCHES.items():
+        for key in [k for k in usual if k[0] == line]:
+            for letter, ends in zip("cdef", branches):
+                own = [t for t in times if trips[t][0] == key and {names[t][0], names[t][-1]} == ends
+                       and not whole_trip(names[t], on_route(names[t], usual[key]))]
+                if own:
+                    course = collections.Counter(tuple(names[t]) for t in own).most_common(1)[0][0]
+                    own = [t for t in own if tuple(names[t]) == course]
+                    shape_of[line, key[1] + letter] = collections.Counter(trips[t][1] for t in own).most_common(1)[0][0]
+                    for t in own:
+                        trips[t] = (line, key[1] + letter), *trips[t][1:]
+                    log(f"line {line} direction {key[1]}: branch from {course[0]} to {course[-1]}")
     chosen = set(shape_of.values())
     best = {}
     for trip, v in times.items():
@@ -138,12 +151,19 @@ def read_feed(path, lines, called=None):
         after = dates[1:7] + [dates[0], dates[7] and dates[7] + datetime.timedelta(1)]
         ways, parts = {d: [s["name"] for s in out[line, d]["stops"]] for d in sorted(fit)}, {d: [(t, (0, slice(None), None)) for t in v] for d, v in fit.items()}
         whole = {t for v in fit.values() for t in v}
+        lost = collections.Counter()
         for t, (key, *_) in trips.items():
             if key[0] == line and t not in whole:
-                for d in ways:                               # the usual way comes before its variant
-                    if d[0] == key[1][0] and (part := on_route(names[t], ways[d])):
-                        parts[d].append((t, part))
-                        break
+                # the usual way comes before its variant, but a way that a trip does not leave before both
+                fits = [(d, part) for d in ways if d[0] == key[1][0] and (part := on_route(names[t], ways[d]))]
+                d, part = min(fits, key=lambda f: not whole_trip(names[t], f[1]), default=(None, None))
+                if fits:
+                    parts[d].append((t, part))
+                if not whole_trip(names[t], part):
+                    lost["cut short" if fits else "left out", names[t][0], names[t][-1]] += sum(trips[t][3] in runs[day] for day in dates[:7])
+        for (what, a, b), n in lost.most_common():
+            if n >= 10:
+                log(f"line {line}: {n} trips a week {what}, {a} to {b}")
         for d, v in parts.items():
             out[line, d]["days"] = [sorted(((first, beyond, times[t][cut]) for t, (first, cut, beyond) in v if day and trips[t][3] in runs[next_ if t in late else day]),
                                            key=lambda x: (x[2][0][3], x[0]))
@@ -154,15 +174,26 @@ def read_feed(path, lines, called=None):
     return out
 
 
+def core(names):
+    """Without the second platform of a stop at the ends, where some trips begin or end with two: (first, end)."""
+    a, b = 0, len(names)
+    while b - a > 1 and names[a] == names[a + 1]:
+        a += 1
+    while b - a > 1 and names[b - 1] == names[b - 2]:
+        b -= 1
+    return a, b
+
+
+def whole_trip(names, part):
+    """Whether what on_route() found is all of the trip."""
+    return part is not None and part[1] == slice(*core(names))
+
+
 def on_route(names, way):
     """The part of a route that a shorter trip serves: (first stop of the route, slice of its stops, where it goes from there).
 
     Also for trips that come from or go on to places outside the built route, which they join or leave near its end. None if it is on another way."""
-    a, b = 0, len(names)
-    while b - a > 1 and names[a] == names[a + 1]:            # some begin or end with two platforms of one stop
-        a += 1
-    while b - a > 1 and names[b - 1] == names[b - 2]:
-        b -= 1
+    a, b = core(names)
     names = names[a:b]
     for i in range(len(way) - len(names) + 1):
         if way[i:i + len(names)] == names:

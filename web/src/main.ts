@@ -484,7 +484,7 @@ function chooseLine(name: string) {
   for (const b of $('lines').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name))
   const directions = new Map<string, number[]>()
   index.lines.forEach((l, i) => {
-    const way = l.file.replace('b.json', '.json')          // a variant belongs to its direction; the ends do not tell, for rings
+    const way = l.file.replace('b.json', '.json')          // a variant belongs to its direction, a branch (c, d) has its own card
     if (l.line === name) directions.set(way, [...directions.get(way) ?? [], i])
   })
   $('rides').replaceChildren(...[...directions.values()].map(rideCard))
