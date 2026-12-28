@@ -11,10 +11,10 @@ All of it can be seen on every ride, has simple shapes, and can be drawn as inst
 
 | What | OSM | Today |
 |---|---|---|
-| Street lamps | `highway=street_lamp`, 30,904 | invented, one every 32 m above the track |
+| Street lamps | `highway=street_lamp`, 30,904 | invented, one every 32 m above the track. Mapped street by street: only 23 % of the way of the trams and 34 % of the buses has a mapped lamp within 30 m, so the invented ones have to stay elsewhere |
 | Crossings | `highway=crossing`, 18,635 of all types; zebra stripes and islands by their other tags | none |
 | Street furniture | `amenity=bench` 21,556, `waste_basket` 9,697, `bicycle_parking` 7,419, `post_box` 983; `barrier=bollard` 4,977 | none |
-| Shelters at stops | `shelter=yes` at 529 and `bench=yes` at 615 of 1,566 `highway=bus_stop`; `amenity=shelter` 2,127 of all kinds | none |
+| Shelters at stops | `shelter` and `bench` at stops; most stops are areas, not points (in the centre 218 of 260 `highway=bus_stop`, shelter at 154), and those of trams are `public_transport=platform`; `amenity=shelter` 2,127, in the centre nearly all at stops and with their outline | none |
 
 ## Then
 
