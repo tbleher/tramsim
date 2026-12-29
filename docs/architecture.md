@@ -268,6 +268,8 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
   (`audible` in `others.ts`).
 - Browsers allow sound only after a click or key, so it is made at the first one (`wake()`). It is suspended while paused, loading, hidden or switched off. Button "Ton" or key T, on at first; the choice is
   kept in `localStorage` (`ton`).
+- Announcements: `web/src/model/announcements.ts` (pure) writes the text and spells out the abbreviations of the stop names, `web/src/scene/speech.ts` has it spoken by the browser, only inside the vehicle.
+  Only voices installed on the device are used (`localService`); online ones, often the only ones in Chrome on Linux, would tell their maker the stops. Without one it stays silent.
 - To check it without ears, give `Sound` an `OfflineAudioContext` and look at the spectrum.
 
 ## Light and seasons

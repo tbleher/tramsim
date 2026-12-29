@@ -9,7 +9,7 @@ export interface Levels {
   squeal: number            // 0..1: wheels in tight bends
 }
 export type Cue = 'open' | 'chime' | 'close' | 'bell' | 'hiss'
-export interface Timed { t: number; cue: Cue }
+export interface Timed { t: number; cue: Cue | 'announce'; stop?: number }     // stop: the one that is announced
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 const TOP = 14                          // m/s at which rolling is as loud as it gets
@@ -51,6 +51,7 @@ export class Bends {
   at(s: number): number { return this.strength[Math.max(0, Math.min(this.strength.length - 1, Math.round(s / STEP)))] }
 }
 
+const EARLY = 22, LEFT = 4              // s: a stop is announced so long before the arrival, but not sooner than this after leaving
 const RING = 3                          // the bell rings at every third departure
 
 /** Doors, signals and brakes of a ride, in order. */
@@ -59,6 +60,7 @@ export function cues(ride: Ride): Timed[] {
   for (let i = 0; i <= last; i++) {
     const arr = ride.arrivals[i], dep = ride.departures[i]
     if (i) {
+      out.push({ t: Math.max(ride.departures[i - 1] + LEFT, arr - EARLY), cue: 'announce', stop: i })
       if (bus) out.push({ t: arr + .1, cue: 'hiss' })
       out.push({ t: arr + .8, cue: 'open' })
     }

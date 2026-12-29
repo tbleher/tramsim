@@ -30,8 +30,9 @@ test('only tight bends squeal, as long as a part of the tram is in them', () => 
 test('doors open after the arrival and close before the departure', () => {
   const r = new Ride(line()), list = cues(r)
   assert.ok(list.every((c, i) => !i || c.t >= list[i - 1].t), 'in order')
-  assert.deepEqual(list.map(c => c.cue), ['chime', 'close', 'bell', 'open', 'chime', 'close', 'open'])
-  for (const c of list) assert.equal(r.at(c.t).standing, true, c.cue)
+  assert.deepEqual(list.map(c => c.cue), ['chime', 'close', 'bell', 'announce', 'open', 'chime', 'close', 'announce', 'open'])
+  for (const c of list) assert.equal(r.at(c.t).standing, c.cue !== 'announce', c.cue)
+  assert.deepEqual(list.filter(c => c.cue === 'announce').map(c => c.stop), [1, 2])
   assert.ok(cues(new Ride(line({ bus: true }))).every(c => c.cue !== 'bell'))
 })
 test('each moment is heard once, and none after a jump', () => {
