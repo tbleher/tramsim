@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-29
 
+- Sound: motor, wheels, squealing bends, doors, bell, brakes and indicators, and other vehicles passing by. Button "Ton" or key T switches it off.
 - Windows on the houses also by day, one row per storey, with the number of storeys from OpenStreetMap where it knows it. Windows are no longer cut at the corners; garages and churches have none.
 - Memorials, works of art and fountains from OpenStreetMap near the lines, as simple bodies with a board that says what they are. Fountains are off in winter.
 - Entrances of the underground: openings with stairs and escalators, lifts, and masts with the U.

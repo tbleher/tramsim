@@ -257,6 +257,19 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 - No measurable cost in the frame rate (line 858 along its long hedge).
 - Hedges have the colour of the season (loaded chunks are dropped anyway when it changes).
 
+## Sound
+
+`web/src/model/sounds.ts` (pure) says what is to be heard, `web/src/scene/sound.ts` makes it with Web Audio from noise and oscillators; nothing is recorded or loaded. `hear()` in `main.ts` joins them.
+
+- Lasting sounds (rolling, motor, squealing) are functions of speed, acceleration and place, so they need no state. Doors, signal, bell and brakes are moments of the ride (`cues()`), played when the clock
+  passes them, never after a jump.
+- `Bends`: how much a tram squeals, by the radius of the way; about a tenth of the time it moves.
+- Inside, everything comes through a low-pass filter. Outside, on platforms and on foot, the nearest point of the vehicle sets loudness and side. The three nearest other vehicles within 110 m are heard too
+  (`audible` in `others.ts`).
+- Browsers allow sound only after a click or key, so it is made at the first one (`wake()`). It is suspended while paused, loading, hidden or switched off. Button "Ton" or key T, on at first; the choice is
+  kept in `localStorage` (`ton`).
+- To check it without ears, give `Sound` an `OfflineAudioContext` and look at the spectrum.
+
 ## Light and seasons
 
 `web/src/model/daylight.ts` (pure: position of the sun, palette by its height, share of lit windows) and

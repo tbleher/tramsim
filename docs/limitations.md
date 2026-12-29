@@ -96,7 +96,9 @@ Ideas for more open data are in [ideas.md](ideas.md).
   heights are guessed. Gates are not drawn; where a road or path goes through there is a gap.
 - **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
   snow. The timetable is the same in every season.
-- No weather, no cars, no pedestrians, no sound.
+- No weather, no cars, no pedestrians.
+- **All sounds are made up** from noise and tones, after the general idea of an old tram and a diesel bus: they are not recorded, and real buses here are partly electric. Which bends squeal is guessed
+  from their radius, the bell rings at every third departure. There are no announcements, no voices and no noise of the city.
 
 ## Technical
 

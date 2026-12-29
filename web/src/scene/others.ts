@@ -5,6 +5,7 @@ import { Bus, placeSections, simpleBus } from '../vehicles/bus.ts'
 import type { Platform } from '../model/departures.ts'
 import type { Index } from '../model/format.ts'
 import { Indicators, lit, SOON } from '../model/indicators.ts'
+import { Bends, levels, type Levels } from '../model/sounds.ts'
 import { cabin, HALF_LENGTH } from '../vehicles/ptype.ts'
 import { Track } from '../model/ride.ts'
 import { put, Tram, TRAM_LENGTH, type Vehicle } from '../vehicles/tram.ts'
@@ -24,6 +25,9 @@ export class OtherTrams {
   private worker = new Worker(new URL('../workers/traffic-worker.ts', import.meta.url), { type: 'module' })
   private tracks: Track[] = []
   private indicators: Indicators[] = []
+  private bends: Bends[] = []         // of the lines heard so far
+  /** The vehicles that may be heard, with the point of each that is nearest to the listener. */
+  audible: { id: string; bus: boolean; levels: Levels; x: number; y: number }[] = []
   private order = 0
   private pool: { tram: Vehicle; kind: string; sign: string; used: number }[] = []      // used: index of the tram shown, or -1
   private far: THREE.InstancedMesh
@@ -70,6 +74,7 @@ export class OtherTrams {
 
   clear() {
     this.traffic = undefined
+    this.audible = []
     for (const o of this.simple) o.count = 0
     for (const p of this.pool) { p.used = -1; p.tram.root.visible = false }
   }
@@ -79,12 +84,14 @@ export class OtherTrams {
     if (!this.traffic) return
     const { runs, trams } = this.traffic
     this.paneMaterial.color.setRGB(.12, .15, .17).lerp(LIT, cabin.value)
+    this.audible = []
     let n = 0
     const buses = Array(8).fill(0)       // front and rear sections, short and very small buses; the same of the regional ones
     trams.forEach((o, i) => {
       const run = runs[o.run], at = whereabouts(run, o.start, clock, o.since), shown = this.pool.find(p => p.used === i)
       const track = this.tracks[run.line], p = Number.isNaN(at) ? null : track.point(at)
       const d = p ? Math.hypot(p.x - here.x, p.y - here.y) : Infinity
+      if (d < CLOSE) this.audible.push(this.listen(i, run, track, at, u => whereabouts(run, o.start, clock + u, o.since), here))
       if (d < (shown ? FAR : CLOSE)) {
         const { tram } = shown ?? this.fetch(i, run)
         tram.place(track, at)
@@ -120,6 +127,18 @@ export class OtherTrams {
       if (buses[k] || body.count) body.instanceMatrix.needsUpdate = panes.instanceMatrix.needsUpdate = true
       body.count = panes.count = buses[k]
     })
+  }
+
+  /** What is heard of a vehicle. place: where it is some seconds from now. */
+  private listen(i: number, run: Run, track: Track, at: number, place: (u: number) => number, here: { x: number; y: number }) {
+    const l = this.index.lines[run.line], half = lengthOf(l) / 2, go = (u: number) => place(u) - place(u - 1), v = go(.5) || 0, a = go(1) - go(0) || 0
+    if (!l.bus) this.bends[run.line] ??= new Bends(track, 2 * half)
+    let best = { x: 0, y: 0 }, least = Infinity
+    for (const u of [-half, -half / 2, 0, half / 2, half]) {
+      const p = track.point(at + u), d = Math.hypot(p.x - here.x, p.y - here.y)
+      if (d < least) { least = d; best = p }
+    }
+    return { id: `${run.line} ${i}`, bus: !!l.bus, levels: levels(!!l.bus, v, a, l.bus ? 0 : this.bends[run.line].at(at)), x: best.x, y: best.y }
   }
 
   /** A detailed tram that is free, best one with the right signs already. */

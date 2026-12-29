@@ -7,6 +7,8 @@ import { findTrip, fromHash, nameTrip, toHash, type Moment } from './model/repor
 import { Ride, Track, type LineData, type State } from './model/ride.ts'
 import { TrafficLights } from './scene/lightposts.ts'
 import { Indicators, lit, SOON } from './model/indicators.ts'
+import { Bends, between, cues, levels, type Timed } from './model/sounds.ts'
+import { Sound, type Heard } from './scene/sound.ts'
 import { OtherTrams } from './scene/others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './model/seasons.ts'
 import { Sharpness } from './model/sharpness.ts'
@@ -64,6 +66,7 @@ let boarded = 0                       // when, for the wait below
 let ride: Ride | null = null, signs: THREE.Group | null = null
 let lights: TrafficLights | null = null
 let indicators: Indicators | null = null, beat = 0           // beat: seconds, not faster with the ride
+let bends: Bends | null = null, planned: Timed[] = [], heard = 0          // for the sounds; heard: until when their moments have been played
 let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
 // A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
@@ -178,6 +181,8 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     if (lights) { scene.remove(lights.root); lights.dispose() }
     lights = new TrafficLights(ride)
     indicators = new Indicators(ride, lengthOf(data), data.bus ? ride.data.stops.map(s => s.s) : [], data.lights)
+    bends = data.bus ? null : new Bends(ride, lengthOf(data))
+    planned = cues(ride)
     scene.add(signs, lights.root)
     air.setRide(ride)
     showRoute(ride)
@@ -422,6 +427,34 @@ function drawMap(r: Ride, s: number, now: number) {
   if (large.open) routeMap.draw(here); else map.draw(here)
 }
 
+// Sound. Browsers allow it only after a click or a key, so it is made then. The choice is remembered like that of the map.
+let sound: Sound | null = null, loud = true
+function wake() { if (!sound && loud) try { sound = new Sound(new AudioContext()) } catch { loud = false } }
+for (const n of ['click', 'keydown'] as const) addEventListener(n, wake)
+function setSound(on: boolean) { loud = on; $('sound').setAttribute('aria-pressed', String(on)) }
+function toggleSound() {
+  setSound(!loud)
+  try { localStorage.setItem('ton', loud ? '1' : '') } catch { /* then not */ }
+}
+$('sound').onclick = toggleSound
+document.addEventListener('visibilitychange', () => { if (document.hidden) sound?.play(false) })
+const ear = new THREE.Vector3(), right = new THREE.Vector3()
+function hear(r: Ride, st: State, signal: number) {
+  const on = loud && !paused && !waiting && !document.hidden, from = heard
+  heard = t
+  if (!sound) return
+  sound.play(on)
+  if (!on) return
+  right.set(1, 0, 0).applyQuaternion(camera.quaternion)
+  const seen = (x: number, y: number, z: number) => { ear.set(x, y, z).sub(camera.position); const distance = ear.length(); return { distance: distance - 2, pan: distance ? .8 * ear.dot(right) / Math.max(distance, 8) : 0 } }
+  const bus = !!r.data.bus, half = lengthOf(r.data) / 2, inside = view !== 'outside' && !platform && !walk
+  const own = [-half, -half / 2, 0, half / 2, half].map(u => { const p = r.point(st.s + u); return seen(p.x, p.z + 1, -p.y) }).reduce((a, b) => b.distance < a.distance ? b : a)
+  const a = st.standing ? 0 : (r.at(t + .3).v - r.at(Math.max(0, t - .3)).v) / .6
+  const rest: Heard[] = others.audible.map(o => ({ ...o, ...seen(o.x, camera.position.y, -o.y) }))
+  sound.update({ id: 'own', bus, levels: levels(bus, st.v, a, bends?.at(st.s)), ...own }, rest, inside ? 'inside' : 'outside', signal !== 0)
+  for (const c of between(planned, from, t)) sound.cue(c.cue, bus)
+}
+
 let last = performance.now(), odd = false, pace = 16      // pace: ms per frame, smoothed
 const dist = Array.from({ length: AHEAD / 50 }, (_, i) => 50 * (i + 1))
 function frame(now: number) {
@@ -445,11 +478,13 @@ function frame(now: number) {
     }
     if (!paused) beat += dt
     vehicle.place(ride, st.s)
-    vehicle.signal(lit(beat) ? indicators!.at(st.s, ride.at(t + SOON).s) : 0)
+    const signal = lit(beat) ? indicators!.at(st.s, ride.at(t + SOON).s) : 0
+    vehicle.signal(signal)
     others.update(ride.start + t, here, beat)
     displays.update(ride.start + t, here)
     lights?.update(t)
     placeCamera()
+    hear(ride, st, signal)
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
     if ((odd = !odd) || !air.shadows) {
       if (walk) air.around(here.x, here.y, air.shadows ? [] : world.lamps(here.x, here.y, 90)); else air.follow(s)
@@ -457,7 +492,7 @@ function frame(now: number) {
     }
     updateHud(ride)
     drawMap(ride, st.s, now)
-  }
+  } else sound?.play(false)
   air.centre(camera)
   renderer.render(scene, camera)
   requestAnimationFrame(frame)
@@ -566,6 +601,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'n') skip()
   else if (e.key === 'ArrowLeft') { e.preventDefault(); back() }
   else if (e.key === 'm') { if (large.open) large.close(); else toggleMap() }
+  else if (e.key === 't') toggleSound()
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
 
@@ -733,6 +769,7 @@ async function init() {
   let on = true
   try { on = localStorage.getItem('karte') !== '' } catch { /* then on */ }
   setMap(on)
+  try { setSound(localStorage.getItem('ton') !== '') } catch { /* then on */ }
   others = new OtherTrams(index, DATA)
   displays = new Displays(index, renderer.capabilities.getMaxAnisotropy())
   others.onPlan = (traffic, platforms) => { lights?.setTraffic(traffic.passes); displays.set(platforms) }
@@ -769,7 +806,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get sound() { return sound }, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

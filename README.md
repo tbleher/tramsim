@@ -16,6 +16,7 @@ OpenStreetMap, and the timetables of MVG and MVV.
 - Other trams and buses on their way by the timetable, departure displays, traffic lights
 - Sun, shadows and lamps by time of day and season
 - Street lamps, shelters, benches, bicycle stands, hedges, fences and marked crossings where OpenStreetMap has them
+- Sound of trams and buses, made in the browser without recordings
 - Windows by the number of storeys, entrances of the underground, memorials with boards, and fountains
 - Views from the cab, from a seat and from outside
 
