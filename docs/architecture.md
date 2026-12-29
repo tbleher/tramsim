@@ -176,6 +176,8 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
   shelters: paths, pavements and marked crossings are cheap, roads and tracks dear, walls nearly closed. Nothing is forbidden, so there always is a way.
   One goes round the vehicle that one left, or waits until it is gone if that is quicker (`go`). Position and look are functions of the ride time, so pause, playing faster and going back work.
   1.4 m/s, faster only if the next vehicle would be missed. If anything fails, one is on the next platform at once.
+- Where one waits (`platformAt()`, `web/src/model/waiting.ts`, pure): beside the doors at the front, or up to 2 m further on or 12 m back if a hedge, fence, shelter or lamp is within 1 m
+  or in the view; that concerns about 8 % of the stops. It is chosen again once the city is loaded. The traffic keeps clear of the usual spot (`usual`), so its plan does not depend on what is loaded.
 - `tour.leg` may only advance together with `ride` (in `board()`), as the display goes by both.
 - The traffic is planned anew for each leg, also around the platform (`Stand` in `traffic.ts`), so some trams and buses may
   jump at a change.

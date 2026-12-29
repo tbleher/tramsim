@@ -23,6 +23,7 @@ import { Minimap, type Part } from './ui/minimap.ts'
 import { RouteMap } from './ui/routemap.ts'
 import { lengthOf, sizeOf } from './model/traffic.ts'
 import { DAYS, departure, destination, lastStop, munichNow, nightOf, sameStops, serves, trips, withTrip, type Timetable, type Trip } from './model/timetable.ts'
+import { waitingSpot } from './model/waiting.ts'
 import { AHEAD, World } from './scene/world.ts'
 
 type View = 'cab' | 'seat' | 'outside'
@@ -67,7 +68,7 @@ let t = 0, rate = 1, paused = false, waiting = true, view: View = 'cab'
 let yaw = 0, pitch = 0, zoom = 15
 // A connection with changes: the leg on which the passenger is, and the platform while waiting for its vehicle.
 let tour: { journey: Journey; day: number; leg: number } | null = null
-type Platform = { eye: THREE.Vector3; heading: number; stop: number }
+type Platform = { eye: THREE.Vector3; heading: number; stop: number; usual: { x: number; y: number } }     // usual: the same whatever is loaded, for the traffic
 let platform: Platform | null = null, stood: Platform | null = null      // stood: the platform where this ride began
 let first = 0                         // the earliest moment of this ride to go back to
 let taken: Pick<Moment, 'file' | 'day' | 'trip' | 'stand'> | null = null        // what was boarded, for error reports
@@ -75,11 +76,15 @@ let taken: Pick<Moment, 'file' | 'day' | 'trip' | 'stand'> | null = null        
 let walk: { way: Way; t0: number; go: number; t1: number; to: Platform; y: number } | null = null
 const DOORS = 3, ALIGHT = 6           // s after the arrival until the passenger is on, or off
 
-/** Beside the doors at the front, looking to where the vehicle comes from. */
-function platformAt(r: Ride, stop: number) {
-  const s = r.data.stops[stop].s + lengthOf(r.data) / 2 + 1, p = r.point(s), q = r.point(s - 1), back = r.point(s - 45), l = Math.hypot(p.x - q.x, p.y - q.y) || 1
-  const x = p.x + (p.y - q.y) / l * PLATFORM, y = p.y - (p.x - q.x) / l * PLATFORM
-  return { eye: new THREE.Vector3(x, p.z + 1.75, -y), heading: Math.atan2(x - back.x, back.y - y), stop }
+/** Beside the doors at the front, or where hedges and shelters leave room; looking to where the vehicle comes from. */
+function platformAt(r: Ride, stop: number): Platform {
+  const front = r.data.stops[stop].s + lengthOf(r.data) / 2 + 1
+  const place = (along: number, beside: number) => {
+    const s = front + along, p = r.point(s), q = r.point(s - 1), l = Math.hypot(p.x - q.x, p.y - q.y) || 1, off = PLATFORM + beside
+    return { x: p.x + (p.y - q.y) / l * off, y: p.y - (p.x - q.x) / l * off, z: p.z, s }
+  }
+  const usual = place(0, 0), { x, y, z, s } = waitingSpot(place, r.point(front - 45), world.obstacles(usual.x, usual.y)), back = r.point(s - 45)
+  return { eye: new THREE.Vector3(x, z + 1.75, -y), heading: Math.atan2(x - back.x, back.y - y), stop, usual }
 }
 const PLATFORM = 3.1                  // m from the middle of the track
 const EYES = 1.65                     // m above the ground when walking
@@ -180,7 +185,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     displays.set([])
     if (tour) tour.leg = part ?? tour.leg + (clock === undefined ? 0 : 1)          // only now, as the display goes by the ride and the leg
     platform = stood = clock === undefined ? null : platformAt(ride, stop)
-    others.start(i, trip, day, platform ? { x: platform.eye.x, y: -platform.eye.z, until: ride.arrivals[stop] + DOORS } : undefined)
+    others.start(i, trip, day, platform ? { ...platform.usual, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
     const next = data.bus ? buses[`${sizeOf(data)} ${!!data.regional}`] ??= new Bus(sizeOf(data), data.regional) : tram
@@ -434,6 +439,7 @@ function frame(now: number) {
     world.update(here, ahead)
     if (waiting && world.progress(here) === 1 && (others.ready || performance.now() - boarded > 5000)) {
       waiting = false
+      if (platform && platform === stood) platform = stood = platformAt(ride, platform.stop)      // now that one knows what stands there
       sharpness.settle()
       air.prepare(renderer, scene, camera, ride.start + t, ride.start + ride.duration)
     }

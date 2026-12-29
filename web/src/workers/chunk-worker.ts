@@ -6,7 +6,7 @@ import { GREENS, type Season } from '../model/seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; signs?: StreetSign[]; shops?: ShopSign[]
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; fences?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; colours: string[]; season: Season }
   | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'walk'; key: string } | { op: 'drop'; key: string }
@@ -202,7 +202,7 @@ function walkable(key: string): Uint8Array {
   c.lineCap = 'butt'
   const f = g.fences ?? []
   c.beginPath()
-  for (let i = 0; i < f.length; i += 4) { c.moveTo(f[i], f[i + 1]); c.lineTo(f[i + 2], f[i + 3]) }
+  for (let i = 0; i < f.length; i += 5) { c.moveTo(f[i], f[i + 1]); c.lineTo(f[i + 2], f[i + 3]) }
   c.stroke()
   const r = g.roofs ?? []
   c.beginPath()
@@ -214,11 +214,12 @@ function walkable(key: string): Uint8Array {
   const d = c.getImageData(0, 0, size, size).data
   return Uint8Array.from({ length: size * size }, (_, i) => d[4 * i])
 }
+/** From above: both ends of each piece, x east and y south, and half its thickness, in m. */
 function fenceLines(p: Int16Array, runs: number[], q: number, size: number): Float32Array {
   const out: number[] = []
   let at = 0
   for (let r = 0; r < runs.length; r += 4) {
-    for (let i = at + 1; i < at + runs[r]; i++) out.push(p[3 * i - 3] / q, size - p[3 * i - 2] / q, p[3 * i] / q, size - p[3 * i + 1] / q)
+    for (let i = at + 1; i < at + runs[r]; i++) out.push(p[3 * i - 3] / q, size - p[3 * i - 2] / q, p[3 * i] / q, size - p[3 * i + 1] / q, runs[r + 3] / 200)
     at += runs[r]
   }
   return new Float32Array(out)
@@ -268,7 +269,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
     barriers: c.head.barriers && barriers(c.i16('barriers'), c.head.barriers, m.q, m.season),
-    trees: t, things, signs: c.head.signs, shops: c.head.shops,
+    trees: t, things, fences: grounds.get(m.key)!.fences?.slice(), signs: c.head.signs, shops: c.head.shops,
   }
 }
 

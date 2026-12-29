@@ -5,6 +5,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 ## 2026-12-29
 
 - Changing: one walks from one platform to the next, round houses and over crossings, while the old vehicle leaves. "Weg überspringen" skips it.
+- One no longer waits inside a hedge or right behind a shelter, but at the nearest free spot of the platform.
 
 ## 2026-12-28
 

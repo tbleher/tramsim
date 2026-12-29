@@ -1,5 +1,6 @@
 // Keeps the part of the city around the tram in memory: loads ahead, drops behind.
 import * as THREE from 'three'
+import { distance, thingsInTheWay, type Obstacle } from '../model/waiting.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
 import { COSTS, type Ground, type Spot } from '../model/walk.ts'
@@ -25,7 +26,7 @@ interface Chunk {
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
   shops?: ShopSign[]; boards?: ShopSigns
-  things?: Float32Array; small?: THREE.Group
+  things?: Float32Array; fences?: Float32Array; small?: THREE.Group
   map?: ImageBitmap; mapAsked?: boolean
   terrain?: THREE.BufferAttribute; deck?: Mesh; cost?: (cost: Uint8Array) => void
 }
@@ -82,6 +83,20 @@ export class World {
       for (let r = Math.max(0, -dy); r < s && r + dy < h; r++) for (let i = Math.max(0, -dx); i < s && i + dx < w; i++) cost[(r + dy) * w + i + dx] = part[r * s + i]
     }))
     return { cost, w, h, x0, y1 }
+  }
+  /** What stands around a place, for the choice of where to wait. */
+  obstacles(x: number, y: number, r = 25): Obstacle[] {
+    const out: Obstacle[] = [], s = this.index.chunk
+    for (const c of this.chunks.values()) {
+      if (!c.group || this.distance(c, x, y) > r) continue
+      const f = c.fences ?? [], all = c.things ? thingsInTheWay(c.things) : [], left = c.cx * s, foot = c.cy * s
+      for (let i = 0; i < f.length; i += 5) all.push([f[i], f[i + 1] - s, f[i + 2], f[i + 3] - s, f[i + 4]])
+      for (const o of all) {
+        const p: Obstacle = [left + o[0], foot - o[1], left + o[2], foot - o[3], o[4]]
+        if (distance(p, x, y) < r) out.push(p)
+      }
+    }
+    return out
   }
   /** The lights of the street lamps on the map around a place. */
   lamps(x: number, y: number, r: number): { x: number; y: number; z: number }[] {
@@ -278,6 +293,7 @@ export class World {
     if (d.barriers) g.add(...barrierMeshes(d.barriers))
     if (d.things) g.add(furniture(d.things, false))
     c.things = d.things
+    c.fences = d.fences
     c.names = d.signs
     c.shops = d.shops
     this.root.add(g)
