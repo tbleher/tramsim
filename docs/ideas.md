@@ -5,15 +5,15 @@ What else could make the city more real, looked up on 2026-12-28. Nothing in the
 Numbers from OpenStreetMap (OSM) are for the rectangle 48.05–48.26 N, 11.36–11.72 E, not only for the surroundings of the lines.
 Measure the frame rate after each step, above all on phones.
 
-The first package, street lamps, marked crossings, shelters and street furniture, is built (`tools/tramdata/furniture.py`), and so are hedges, fences and walls (`tools/tramdata/barriers.py`).
+The first package, street lamps, marked crossings, shelters and street furniture, is built (`tools/tramdata/furniture.py`), and so are hedges, fences and walls (`tools/tramdata/barriers.py`),
+colours and storeys of buildings (`colours.py`, `storeys.py`) entrances of the underground (`entrances.py`), and memorials, works of art and fountains (`landmarks.py`).
 
 ## Next
 
 - **Parked cars**: the city's data set `opendata_ruhver_parkseiten_line` has 14,371 sides of streets as lines, with the number of places (`angebot`) and the rule. Many
   objects to draw.
-- **Storeys of buildings**: of 295,723 buildings in OSM 119,202 have `building:levels`. Windows at night could follow them. (Colours are built, `tools/tramdata/colours.py`.)
 - **Fields and allotments**: `landuse=farmland` 1,308, `allotments` 308, for the lines that leave the city.
-- **Landmarks**: `amenity=fountain` 723, `tourism=artwork` 972, `historic=memorial` 1,027, `railway=subway_entrance` 636, `building:part` 9,783.
+- **Parts of buildings**: `building:part` 9,783, for towers and the like.
 - **Masts of the overhead line**: `power=catenary_mast`, only 589, most would still be guessed.
 - **Recycling points**: `awm_container_opendata`, 867 with the number of containers.
 - **Names of streets explained**: `erlaeuterung_strassennamen`, 6,302, some with the text. Could be shown when passing.

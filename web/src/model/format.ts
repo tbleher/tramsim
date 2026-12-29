@@ -13,12 +13,15 @@ export interface Index {
 /** Name board on a facade; z is its lower edge, facing the direction it looks to, in degrees from east. */
 export type ShopSign = [x: number, y: number, z: number, facing: number, width: number, name: string, kind: number]
 export type StreetSign = [x: number, y: number, z: number, plates: [name: string, angle: number][]]
+/** Memorial, work of art or fountain: kind, direction of its front in degrees from east, length along the front, depth and height in m, and what the board says. */
+export type Landmark = [x: number, y: number, z: number, kind: number, facing: number, length: number, width: number, height: number, title: string, more: string, text: string]
 export interface ChunkHead {
   base: number
   runs: number[]
   ground: [kind: number, width: number, ...rings: number[][]][]
   signs?: StreetSign[]
   shops?: ShopSign[]
+  landmarks?: Landmark[]
   barriers?: number[]       // number of points, kind, height and thickness in cm of each hedge, fence and wall
   sections: Record<string, [offset: number, bytes: number]>
 }

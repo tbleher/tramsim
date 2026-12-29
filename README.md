@@ -16,6 +16,7 @@ OpenStreetMap, and the timetables of MVG and MVV.
 - Other trams and buses on their way by the timetable, departure displays, traffic lights
 - Sun, shadows and lamps by time of day and season
 - Street lamps, shelters, benches, bicycle stands, hedges, fences and marked crossings where OpenStreetMap has them
+- Windows by the number of storeys, entrances of the underground, memorials with boards, and fountains
 - Views from the cab, from a seat and from outside
 
 What is real, what is guessed and what is missing is explained [for players](https://spiele.fam-bleher.de/tram/ueber.html) (in German) and

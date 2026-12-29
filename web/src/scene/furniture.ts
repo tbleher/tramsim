@@ -1,27 +1,28 @@
 // Lamps, shelters, benches and other things in the street of one chunk, each kind modelled in code, merged into a few meshes.
 import * as THREE from 'three'
 import { bulb } from './atmosphere.ts'
+import { LIFT, lids, MOVING, SIGN, signs, STAIRS } from './entrances.ts'
 
 /** Kinds as in tools/tramdata/furniture.py; a and b of each are explained there. */
 const LAMP = 0, HUNG = 1, SHELTER = 2, BENCH = 3, BASKET = 4, POSTBOX = 5, BOLLARD = 6, STANDS = 7, LANTERN = 8
 /** Numbers per thing: x, y, z (three.js), kind, direction in degrees from east, a, b in m. */
 export const THING = 7
 
-const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
-const glass = new THREE.MeshLambertMaterial({ color: '#b9d3dc', transparent: true, opacity: .32, side: THREE.DoubleSide, depthWrite: false })
+export const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
+export const glass = new THREE.MeshLambertMaterial({ color: '#b9d3dc', transparent: true, opacity: .32, side: THREE.DoubleSide, depthWrite: false })
 const wire = new THREE.LineBasicMaterial({ color: '#24272b' })
 
 type Shape = { pos: Float32Array; normal: Float32Array }
-const flat = (g: THREE.BufferGeometry): Shape => {
+export const flat = (g: THREE.BufferGeometry): Shape => {
   const f = g.toNonIndexed()
   return { pos: f.attributes.position.array as Float32Array, normal: f.attributes.normal.array as Float32Array }
 }
-const BOX = flat(new THREE.BoxGeometry(1, 1, 1)), POLE = flat(new THREE.CylinderGeometry(.7, 1, 1, 6, 1, true).translate(0, .5, 0))
-const TUBE = flat(new THREE.CylinderGeometry(1, 1, 1, 10).translate(0, .5, 0))
+export const BOX = flat(new THREE.BoxGeometry(1, 1, 1)), POLE = flat(new THREE.CylinderGeometry(.7, 1, 1, 6, 1, true).translate(0, .5, 0))
+export const TUBE = flat(new THREE.CylinderGeometry(1, 1, 1, 10).translate(0, .5, 0))
 const BIKES = ['#23272a', '#7c2f2b', '#2f4d6b', '#5d6a5a', '#8d9296']
 
 /** Collects copies of the shapes above; positions are those of the thing: x to where it faces, y up, z to its right. */
-class Pile {
+export class Pile {
   private pos: number[] = []
   private normal: number[] = []
   private color: number[] = []
@@ -48,16 +49,16 @@ class Pile {
     return o
   }
 }
-const MAST = '#7d858b', DARK = '#3b4248', WOOD = '#8a6844'
+const MAST = '#7d858b', DARK = '#3b4248', WOOD = '#8a6844', CONCRETE = '#a19e96', RAILING = '#6b7479'
 const dice = (x: number, z: number, k: number) => { const v = Math.sin(x * 12.9 + z * 78.2 + k * 37.7) * 43758.5; return v - Math.floor(v) }
 
 /** near: the small things, only seen from close by; otherwise the large ones. */
 export function furniture(things: Float32Array, near: boolean): THREE.Group {
-  const all = new Pile(), panes = new Pile(), lights = new Pile(), wires: number[] = [], g = new THREE.Group()
+  const all = new Pile(), panes = new Pile(), lights = new Pile(), boards = new Pile(), wires: number[] = [], g = new THREE.Group()
   for (let i = 0; i < things.length; i += THING) {
     const [x, y, z, kind, deg, a, b] = things.subarray(i, i + THING), r = deg * Math.PI / 180
     if (near !== (kind >= BENCH && kind <= STANDS)) continue
-    for (const p of [all, panes, lights]) { p.x = x; p.y = y; p.z = z; p.cos = Math.cos(r); p.sin = Math.sin(r) }
+    for (const p of [all, panes, lights, boards]) { p.x = x; p.y = y; p.z = z; p.cos = Math.cos(r); p.sin = Math.sin(r) }
     if (kind === LAMP || kind === LANTERN) {
       if (kind === LAMP) all.put(POLE, [0, 0, 0], [a > 5 ? .09 : .06, a, a > 5 ? .09 : .06], MAST)
       if (b) {
@@ -97,6 +98,39 @@ export function furniture(things: Float32Array, near: boolean): THREE.Group {
       all.put(BOX, [0, 1.12, 0], [.36, .62, .56], '#e8b90c')
       all.put(BOX, [.19, 1.28, 0], [.02, .05, .4], DARK)
       all.put(BOX, [0, .41, 0], [.12, .82, .12], DARK)
+    } else if (kind === STAIRS || kind === MOVING) {
+      // a low wall on three sides with a railing on top; open where the stairs begin
+      const thick = .2, wall = .42, high = 1.05, u = a / 2 + thick / 2, v = b / 2 + thick / 2
+      all.put(BOX, [u, (wall - 1) / 2, 0], [thick, wall + 1, b + 2 * thick], CONCRETE)
+      for (const s of [-1, 1]) {
+        all.put(BOX, [0, (wall - 1) / 2, s * v], [a, wall + 1, thick], CONCRETE)
+        for (const y of [.62, .82, high]) all.put(BOX, [0, y, s * v], [a, .045, .045], RAILING)
+        const n = Math.ceil(a / 1.8)
+        for (let k = 0; k <= n; k++) all.put(BOX, [(k / n - .5) * (a - .1), (wall + high) / 2, s * v], [.05, high - wall, .05], RAILING)
+      }
+      for (const y of [.62, .82, high]) all.put(BOX, [u, y, 0], [.045, .045, b + thick], RAILING)
+      const n = Math.ceil(b / 1.8)
+      for (let k = 0; k <= n; k++) all.put(BOX, [u, (wall + high) / 2, (k / n - .5) * (b + thick)], [.05, high - wall, .05], RAILING)
+    } else if (kind === LIFT) {
+      const high = 2.7
+      all.put(BOX, [0, high + .08, 0], [a + .3, .16, b + .3], '#8d959b')
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) all.put(BOX, [sx * (a / 2 - .05), high / 2, sz * (b / 2 - .05)], [.1, high, .1], '#6d757b')
+      for (const s of [-1, 1]) panes.put(BOX, [0, high / 2, s * (b / 2 - .05)], [a - .2, high, .02])
+      panes.put(BOX, [-a / 2 + .05, high / 2, 0], [.02, high, b - .2])
+      all.put(BOX, [a / 2 - .04, 1.1, 0], [.05, 2.2, b - .5], '#a4acb1')                   // the door
+      all.put(BOX, [a / 2 - .01, 1.1, 0], [.02, 2.2, .02], DARK)
+      all.put(BOX, [0, .03, 0], [a, .06, b], CONCRETE)
+    } else if (kind === SIGN) {
+      // white U on blue, read from both sides; the letter is made of bars, not copied
+      all.put(TUBE, [0, 0, 0], [.055, a, .055], MAST)
+      const y = a - .4, side = .72, z0 = side / 2 + .06
+      boards.put(BOX, [0, y, z0], [.1, side, side], '#1560a8')
+      for (const s of [-1, 1]) {
+        const x0 = s * .056
+        for (const k of [-1, 1]) boards.put(BOX, [x0, y + .05, z0 + k * .15], [.012, .36, .1], '#ffffff')
+        boards.put(BOX, [x0, y - .2, z0], [.012, .1, .24], '#ffffff')
+        for (const k of [-1, 1]) boards.put(BOX, [x0, y - .15, z0 + k * .125], [.012, .1, .11], '#ffffff')
+      }
     } else if (kind === BOLLARD) all.put(TUBE, [0, 0, 0], [.055, .95, .055], '#70787d')
     else if (kind === STANDS) for (let k = 0; k < b; k++) {
       const at = b > 1 ? (k / (b - 1) - .5) * a : 0
@@ -105,7 +139,7 @@ export function furniture(things: Float32Array, near: boolean): THREE.Group {
       if (dice(x, z, k) < .6) bike(all, at + .16, BIKES[Math.floor(dice(z, x, k) * BIKES.length)])
     }
   }
-  for (const o of [all.mesh(solid, true), panes.mesh(glass, false), lights.mesh(bulb, false)]) if (o) g.add(o)
+  for (const o of [all.mesh(solid, true), panes.mesh(glass, false), boards.mesh(signs, false), near ? undefined : lids(things, THING), lights.mesh(bulb, false)]) if (o) g.add(o)
   if (wires.length) g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(wires), 3)), wire))
   return g
 }

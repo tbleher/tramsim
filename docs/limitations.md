@@ -79,7 +79,12 @@ Ideas for more open data are in [ideas.md](ideas.md).
 ## City and light
 
 - **Most colours of buildings are invented**: OpenStreetMap knows them for a small part only. The known ones are toned down, reddish roofs towards tiles and green ones towards copper.
-- **Buildings have no textures**, and the lit windows at night are a regular grid; the data has none.
+- **All windows are invented**: the data has none. They stand in even rows, one per storey, all of the same shape. The number of storeys is known from OpenStreetMap for a part of the buildings and
+  guessed from the height for the others. There are no doors, balconies or shop windows.
+- **Memorials, works of art and fountains are plain boxes and basins** of a usual size for their kind; what they really look like is not in the data. The boards beside them are ours, with the text
+  of OpenStreetMap, which may be cut short or incomplete. Murals and plaques inside buildings are missing.
+- **Entrances of the underground are all of one type**: an opening with a low wall, stairs, and a mast with a U. Roofs above them, and entrances inside buildings, are missing, as are stairs that
+  the map has too close to a road. Width and railing are mostly guessed, and nobody can go down.
 - **Shop names hang where a shop is mapped, not where its real sign is**: on the nearest free facade, all in the same
   style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is
   left, have none. Offices, surgeries, and names in other scripts are left out.

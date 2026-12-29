@@ -52,10 +52,11 @@ All numbers are little-endian. `sections` in the JSON maps each name to `[offset
 |---|---|---|
 | `terrain` | int16 | Heights of the grid in cm above `base`, as differences: along each row, and down the first column |
 | `bpos`, `bidx`, `battr` | int16, uint32, uint8 | Buildings: corners, triangles, and four bytes per corner: colour (0 to 15), kind (0 wall, 1 and 2 sloping and flat roof), height above the foot in 1/8 m (at most 255), number of the known colour in `colours` of `index.json`, from 1 (0: not known) |
+| `bfloor` | int16 | Four numbers per building, in the order of the corners in `bpos`: how many corners, height of the foot in 1/64 m, height of a storey in cm, number of storeys (0: no windows) |
 | `rail` | int16 | Middle of the tracks; `runs` in the JSON gives the number of points of each piece |
 | `trees` | int16 | x, y, z and height |
 | `barriers` | int16 | Points of the hedges, fences and walls, on the ground; `barriers` in the JSON has four numbers for each of them: number of points, kind (`tools/tramdata/barriers.py`), height and thickness in cm |
-| `things` | int16 | Lamps, shelters, benches and so on, seven numbers each: x, y, z, kind, direction in degrees from east, and two sizes in dm; see `furniture()` in `tools/tramdata/furniture.py` |
+| `things` | int16 | Lamps, shelters, benches and so on, seven numbers each: x, y, z, kind, direction in degrees from east, and two sizes in dm; see `furniture()` in `tools/tramdata/furniture.py`, and `entrances()` in `entrances.py` for the entrances of the underground |
 | `dpos`, `didx` | int16, uint32 | Surfaces of bridges |
 | `dedge` | int16 | Pairs of points between which a parapet stands |
 
@@ -67,5 +68,6 @@ More fields of the JSON:
 | `ground` | Shapes to paint: `[kind, width, points, ...]`, points as x, y, ... in decimetres from the **north-west** corner, y to the south. With a width it is a line, with 0 an area, whose further lists are holes |
 | `signs` | Street name signs: `[x, y, z, [[name, direction], ...]]`, in metres from the corner of the chunk and `base`; directions in degrees from east |
 | `shops` | Name boards: `[x, y, z, facing, width, name, kind]` |
+| `landmarks` | Memorials, works of art, fountains: `[x, y, z, kind, facing, length, width, height, title, second line, text]`, sizes in metres, see `tools/tramdata/landmarks.py` |
 
 The format is written by `tools/tramdata/chunks.py` and read by `web/src/model/format.ts`. Change both together, and build the data again.

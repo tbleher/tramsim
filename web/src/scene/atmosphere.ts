@@ -1,4 +1,5 @@
 // Sky, haze, sun and the lamps in the street, for any time of the day.
+import { FINE } from '../model/facades.ts'
 import * as THREE from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { lampsAt, lightAt, sunAt, windowsAt } from '../model/daylight.ts'
@@ -163,25 +164,29 @@ export class Atmosphere {
   }
 }
 
-/** Lets a material for walls show lit windows at night. */
+/** Lets a material for walls show windows, dark by day and partly lit at night; where they are is in `rooms` (model/facades.ts). */
 export function withWindows(m: THREE.MeshLambertMaterial) {
   m.onBeforeCompile = s => {
     s.uniforms.uGlow = windows.glow; s.uniforms.uShare = windows.share
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; flat varying vec3 vWall;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vWall = normal;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      attribute vec4 rooms; varying vec2 vRoom; flat varying vec2 vHouse;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vRoom = rooms.xy / ${FINE}.; vHouse = rooms.zw;`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vAt; flat varying vec3 vWall; uniform float uGlow, uShare;
+      varying vec2 vRoom; flat varying vec2 vHouse; uniform float uGlow, uShare;
       float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 w = max(fwidth(vRoom), 1e-4), cell = floor(vRoom), at = fract(vRoom);
+      float away = smoothstep(.35, .9, max(w.x, w.y)), there = vHouse.x > 0. ? step(0., vRoom.y) * step(vRoom.y, vHouse.x) : 0.;
+      vec2 edge = smoothstep(vec2(.28, .3) - w, vec2(.28, .3) + w, at) * (1. - smoothstep(vec2(.72, .78) - w, vec2(.72, .78) + w, at));
+      float pane = edge.x * edge.y * there;
+      // far away single windows would flicker: show their average
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09, .115, .14), .62 * mix(pane, .21 * there, away));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (uGlow > 0.) {
-        vec2 along = normalize(vec2(-vWall.z, vWall.x) + 1e-6);
-        vec2 at = vec2(dot(vAt.xz, along) / 2.7, vAt.y / 3.2), w = max(fwidth(at), 1e-4), cell = floor(at), f = fract(at);
-        vec2 pane = smoothstep(vec2(.28, .3) - w, vec2(.28, .3) + w, f) * (1. - smoothstep(vec2(.72, .78) - w, vec2(.72, .78) + w, f));
-        float r = dice(cell), lit = step(r, uShare) * pane.x * pane.y;
-        // far away single windows would flicker: show their average
-        lit = mix(lit, uShare * .21, smoothstep(.35, .9, max(w.x, w.y)));
+        float r = dice(cell + vHouse.y * vec2(7., 13.)), lit = mix(step(r, uShare) * pane, uShare * .21 * there, away);
         vec3 tint = mix(vec3(1., .62, .27), vec3(1., .86, .62), fract(r * 91.7));
-        totalEmissiveRadiance += tint * (.55 + .45 * fract(r * 37.3)) * lit * uGlow * step(abs(vWall.y), .1);
+        totalEmissiveRadiance += tint * (.55 + .45 * fract(r * 37.3)) * lit * uGlow;
       }`)
   }
   return m

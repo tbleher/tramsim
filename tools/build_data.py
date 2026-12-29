@@ -40,10 +40,13 @@ from tramdata.lanes import BUS_FRONT, MINI_FRONT, SOLO_FRONT, bus_lane, road_mar
 from tramdata.bridges import Bridges
 from tramdata.buildings import CELL, cells, read_buildings, tile_bridges
 from tramdata.streetsigns import crossings, nearby, street_signs
-from tramdata.shops import SHOP_REACH, shop_signs, shops
+from tramdata.shops import GLYPHS, SHOP_REACH, shop_signs, shops
 from tramdata.barriers import barriers, by_chunk, load_barriers, sections
+from tramdata.landmarks import landmarks, load_landmarks
 from tramdata.colours import load_colours, palette
-from tramdata.furniture import crossing_marks, furniture, lamps_beside, load_furniture, section
+from tramdata.storeys import load_storeys, records
+from tramdata.entrances import MOVING, STAIRS, around, entrances, fill, load_entrances
+from tramdata.furniture import crossing_marks, furniture, lamps_beside, load_furniture, pieces, section
 from tramdata.signals import TRAM_FRONT, car_lights, signal_nodes, tram_signals
 from tramdata.chunks import flat_mesh, ground_layers, rel, write_chunk
 
@@ -65,7 +68,7 @@ def rail_pieces(tram, surface, ox, oy):
     return rails
 
 
-def plant(osm, buses, bridges, terrain, area, ox, oy):
+def plant(osm, buses, bridges, terrain, area, ox, oy, holes):
     """The trees of each chunk: mapped ones, rows, and woods filled at random; none on rails, lanes, decks or water.
 
     Also returns the places of all of them."""
@@ -90,7 +93,7 @@ def plant(osm, buses, bridges, terrain, area, ox, oy):
                 x, y = rnd.uniform(a, c), rnd.uniform(b, d)
                 if inside.contains(Point(x, y)):
                     spots.append((x, y, rnd.uniform(9, 19)))
-    keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [widened([p["xy"] for p in buses], 2.6)] + [d[0] for d in bridges.decks]
+    keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [widened([p["xy"] for p in buses], 2.6)] + [d[0] for d in bridges.decks] + [h.buffer(1) for h in holes]
                           + [g for k, g in osm["areas"] if k == "water"])
     shapely.prepare(keepout)
     pts = np.array(spots).reshape(-1, 3)
@@ -218,6 +221,11 @@ def main():
     log("terrain ready")
     osm = load_osm(area, corridor.buffer(CHUNK * 1.5), [l for p in buses for l in p["tunnels"]])
     osm["tram"] = curved_tracks(osm["tram"])
+    ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
+    shapely.prepare(ways)
+    free = list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]]
+    ways_down, holes = entrances(load_entrances(area), ways, pieces(free), [(l, w) for k, w, l in osm["lines"] if k == "road"])
+    fill(terrain, ways_down, GRID)
     tiles = sorted({(int((ox + (cx + d) * CHUNK) // 2000 * 2), int((oy + (cy + e) * CHUNK) // 2000 * 2))
                     for cx, cy in chunks for d in (0, 1) for e in (0, 1)})
     with cf.ThreadPoolExecutor(2) as ex:
@@ -250,18 +258,23 @@ def main():
     outlines = np.array([c[0] for c in coloured], object)
     found = STRtree(outlines)
 
-    def near_tile(f):
-        """The outlines with colours on one tile of buildings."""
+    counted = load_storeys(area)
+    plans = np.array([c[0] for c in counted], object)
+    drawn, counts, sure = STRtree(plans), [c[1] for c in counted], 0
+
+    def near_tile(f, tree, shapes, values):
+        """The outlines on one tile of buildings, with their colours or storeys."""
         x, y = (int(k) * 1000 for k in f.stem.split("_"))
-        i = np.sort(found.query(box(x - 100, y - 100, x + 2100, y + 2100)))
-        return outlines[i], [numbers[k] for k in i]
+        i = np.sort(tree.query(box(x - 100, y - 100, x + 2100, y + 2100)))
+        return shapes[i], [values[k] for k in i]
     with cf.ProcessPoolExecutor(4) as ex:
-        for part in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points, near_tile(f)) for f in files]):
+        for part, n in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points, near_tile(f, found, outlines, numbers), near_tile(f, drawn, plans, counts)) for f in files]):
+            sure += n
             for k, v in part.items():
                 buildings[k] += v
-    all_ = [a for b in buildings.values() for *_, a in b]
+    all_ = [a for b in buildings.values() for _, _, a, _ in b]
     log(f"{len(all_)} buildings, {sum(bool((a[a[:, 1] == 0, 3] > 0).any()) for a in all_)} with a known colour of the walls, "
-        f"{sum(bool((a[a[:, 1] > 0, 3] > 0).any()) for a in all_)} of the roof; {len(colours)} colours")
+        f"{sum(bool((a[a[:, 1] > 0, 3] > 0).any()) for a in all_)} of the roof; {len(colours)} colours; {sure} with a known number of storeys")
 
     # ground colours, shifted to local coordinates and sorted into paint order
     shift = lambda g: shapely.transform(g, lambda c: c - (ox, oy))
@@ -274,37 +287,49 @@ def main():
     cars = car_lights([n for n in signals if n[2].get("highway") == "traffic_signals"], osm["drive"])
     if buses:
         shapes += [(KINDS.index(k), k, w, shift(l)) for k, w, l in road_marks(osm, [p["xy"] for p in buses], cars)]
-    ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
-    shapely.prepare(ways)
     elements, zebras = load_furniture(area)
     marks, n = crossing_marks(zebras, osm["drive"], ways)
     shapes += [(KINDS.index(k), k, w, shift(l)) for k, w, l in marks]
-    standing = furniture(elements, osm, ways, list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]])
+    standing = furniture(elements, osm, ways, free)
+    marks_ = landmarks(load_landmarks(area), ways, free, holes, {" ", *json.loads(GLYPHS.read_text())["glyphs"]})
+    bodies = [Point(m[1:3]).buffer(max(m[4], m[5]) / 2 + .2) for m in marks_]
+    log(f"{len(marks_)} memorials, works of art and fountains, {sum(bool(m[7]) for m in marks_)} with a board")
+    holes += bodies                        # neither furniture nor trees nor fences in them
+    pit = STRtree(holes)
+    standing = [t for t in standing if not len(pit.query(Point(t[1:3]), predicate="dwithin", distance=.5))] + ways_down
+    log(f"entrances of the underground: {sum(t[0] in (STAIRS, MOVING) for t in ways_down)} stairs, {len(ways_down)} with lifts and signs")
     log(f"{len(standing)} lamps, shelters, benches and so on near the lines; crossings marked: {dict(n)}")
 
-    fences, whose, looks = barriers(load_barriers(area), osm, ways, list(getattr(ways, "geoms", [ways])) + [l for l, _ in osm["tram"]])
+    fences, whose, looks = barriers(load_barriers(area), osm, ways, free)
+    outside = np.array([not len(pit.query(LineString([f[:2], f[2:4]]), predicate="dwithin", distance=.5)) for f in fences], bool)        # the openings have walls of their own
+    fences, whose = fences[outside], whose[outside]
     log(f"{len(fences)} pieces of {len(set(whose.tolist()))} hedges, fences and walls")
     tree = STRtree([s[3] for s in shapes])
 
     rails = rail_pieces(osm["tram"], surface, ox, oy)
-    trees, stems = plant(osm, buses, bridges, terrain, area, ox, oy)
+    trees, stems = plant(osm, buses, bridges, terrain, area, ox, oy, holes)
 
     # traffic lights and street name signs
     found = crossings(osm["named"], ways)
     nodes = [n for n in signals if ways.dwithin(Point(n[:2]), 60)]        # much faster than the distance: only looks nearby
     places = [p for p in shops() if ways.dwithin(Point(p[0]), SHOP_REACH + 45)]
-    spots = [t[1:3] for t in standing] + ((fences[:, :2] + fences[:, 2:]) / 2).tolist()
+    spots = [t[1:3] for t in standing] + [m[1:3] for m in marks_] + ((fences[:, :2] + fences[:, 2:]) / 2).tolist()
     with cf.ProcessPoolExecutor(4) as ex:
         walls, houses, taken = (sum(x, []) for x in zip(*ex.map(nearby, [(f, [c for c, _ in found] + [n[:2] for n in nodes], 45, [p[0] for p in places], 25, spots) for f in files])))
     log(f"{len(walls)} buildings near crossings")
     taken = set(taken)                     # the city model has these roofs already
     things = collections.defaultdict(list)
     for i, (kind, x, y, *rest) in enumerate(standing):
-        key, z = (int((x - ox) // CHUNK), int((y - oy) // CHUNK)), surface(x, y)
+        key, z = (int((x - ox) // CHUNK), int((y - oy) // CHUNK)), around(surface, x, y, *rest) if kind in (STAIRS, MOVING) else surface(x, y)
         if i not in taken and key in wanted and math.isfinite(z):
             things[key].append((kind, x - ox, y - oy, z, *rest))
     lamps = [t for ts in things.values() for t in ts]
-    outside = np.array([i not in taken for i in range(len(standing), len(spots))], bool)
+    stones, first = collections.defaultdict(list), len(standing) + len(marks_)
+    for i, (kind, x, y, *rest) in enumerate(marks_, len(standing)):
+        key, z = (int((x - ox) // CHUNK), int((y - oy) // CHUNK)), surface(x, y)
+        if i not in taken and key in wanted and math.isfinite(z):
+            stones[key].append((x - ox - key[0] * CHUNK, y - oy - key[1] * CHUNK, z, kind, *rest))
+    outside = np.array([i not in taken for i in range(first, len(spots))], bool)
     fences = by_chunk(fences[outside], whose[outside], looks, surface, ox, oy)
     log(f"{len(lamps)} lamps and so on kept, {len(taken)} things and pieces of fences stand in buildings")
     covered, wall_tree = unary_union([bridges.decks[i][0] for i in bridges.lids]), STRtree(walls)
@@ -344,11 +369,12 @@ def main():
         sec = {"terrain": delta.astype("<i2")}
 
         if b := buildings.get((cx, cy)):
-            off = np.cumsum([0] + [len(v) for v, _, _ in b])
-            idx = np.concatenate([t + o for (_, t, _), o in zip(b, off)])
-            sec["bpos"] = rel(np.concatenate([v for v, _, _ in b]), cx, cy, base)
+            off = np.cumsum([0] + [len(v) for v, *_ in b])
+            idx = np.concatenate([t + o for (_, t, *_), o in zip(b, off)])
+            sec["bpos"] = rel(np.concatenate([v for v, *_ in b]), cx, cy, base)
             sec["bidx"] = idx.astype("<u4").ravel()
-            sec["battr"] = np.concatenate([a for _, _, a in b])
+            sec["battr"] = np.concatenate([a for _, _, a, _ in b])
+            sec["bfloor"] = records(b, base, Q)
             tris += len(idx)
 
         runs = rails.get((cx, cy), [])
@@ -370,6 +396,8 @@ def main():
             head["signs"] = [[round(x, 2), round(y, 2), round(z - base, 2), plates] for x, y, z, plates in s]
         if s := boards.get((cx, cy)):
             head["shops"] = [[round(x, 2), round(y, 2), round(z - base, 2), a, round(w, 2), name, kind] for x, y, z, a, w, name, kind in s]
+        if s := stones.get((cx, cy)):
+            head["landmarks"] = [[round(x, 2), round(y, 2), round(z - base, 2), kind, round(to), *(round(v, 2) for v in size_), *said] for x, y, z, kind, to, *size_, title, more, text in s for said in [(title, more, text)]]
         size = write_chunk(new / f"c_{cx}_{cy}.bin", head, sec)
         listing.append([cx, cy, size])
         total += size

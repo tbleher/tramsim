@@ -1,12 +1,14 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
-import { parseChunk, unpack, type ChunkHead, type ShopSign, type StreetSign } from '../model/format.ts'
+import { thingsInTheWay } from '../model/waiting.ts'
+import { facades } from '../model/facades.ts'
+import { parseChunk, unpack, type ChunkHead, type Landmark, type ShopSign, type StreetSign } from '../model/format.ts'
 import { barriers, type Barriers } from '../model/barriers.ts'
 import { COSTS, FENCE, WALL } from '../model/walk.ts'
 import { GREENS, type Season } from '../model/seasons.ts'
 
-export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array }
+export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array; rooms?: Int16Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; fences?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; fences?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]; landmarks?: Landmark[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; colours: string[]; season: Season }
   | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'walk'; key: string } | { op: 'drop'; key: string }
@@ -33,7 +35,7 @@ const FLATS = ['#9a9890', '#a5a29a', '#8f8f8c', '#adaaa0'].map(hex)
 const grounds = new Map<string, { head: ChunkHead; kinds: string[]; size: number; roofs?: Float32Array; things?: Float32Array; fences?: Float32Array }>()
 
 /** colours: those from the map, numbered from 1 in the last byte of attr; without one the tone chooses an invented colour. */
-function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array, colours: string[]): Mesh {
+function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array, colours: string[], floors: Int16Array): Mesh {
   const known = colours.map(hex)
   const n = p.length / 3, pos = new Float32Array(3 * n), normal = new Float32Array(3 * n), color = new Uint8Array(3 * n)
   for (let i = 0; i < n; i++) {
@@ -55,7 +57,7 @@ function buildings(q: number, p: Int16Array, idx: Uint32Array, attr: Uint8Array,
     const l = Math.hypot(normal[i], normal[i + 1], normal[i + 2]) || 1
     normal[i] /= l; normal[i + 1] /= l; normal[i + 2] /= l
   }
-  return { pos, normal, color, index: idx.slice() }
+  return { pos, normal, color, index: idx.slice(), rooms: facades(pos, normal, idx, i => attr[4 * i + 1] === 0, floors, q) }
 }
 
 function terrain(d: Int16Array, size: number, grid: number): Mesh {
@@ -197,6 +199,12 @@ function walkable(key: string): Uint8Array {
     c.lineWidth = t[i + 6] + .4
     c.beginPath(); c.moveTo(t[i] - Math.sin(a) * half, size + t[i + 2] - Math.cos(a) * half); c.lineTo(t[i] + Math.sin(a) * half, size + t[i + 2] + Math.cos(a) * half); c.stroke()
   }
+  c.lineCap = 'butt'
+  for (const [x1, y1, x2, y2, half] of thingsInTheWay(t).filter(o => o[4] > .8)) {        // openings and lifts of the underground
+    c.lineWidth = 2 * half
+    c.beginPath(); c.moveTo(x1, size + y1); c.lineTo(x2 + .01, size + y2); c.stroke()
+  }
+  for (const [x, y, , , , long, wide] of head.landmarks ?? []) { c.lineWidth = Math.max(.6, (long + wide) / 2); c.lineCap = 'round'; c.beginPath(); c.moveTo(x, size - y); c.lineTo(x + .01, size - y); c.stroke() }
   c.strokeStyle = grey(FENCE)
   c.lineWidth = 1.2
   c.lineCap = 'butt'
@@ -264,12 +272,12 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
   return {
     base: c.head.base,
     terrain: terrain(c.i16('terrain'), m.size, m.grid),
-    buildings: has('bpos') ? buildings(m.q, c.i16('bpos'), c.u32('bidx'), c.u8('battr'), m.colours) : undefined,
+    buildings: has('bpos') ? buildings(m.q, c.i16('bpos'), c.u32('bidx'), c.u8('battr'), m.colours, c.i16('bfloor')) : undefined,
     deck: has('dpos') ? deck(m.q, m.size, c.i16('dpos'), c.u32('didx')) : undefined,
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
     barriers: c.head.barriers && barriers(c.i16('barriers'), c.head.barriers, m.q, m.season),
-    trees: t, things, fences: grounds.get(m.key)!.fences?.slice(), signs: c.head.signs, shops: c.head.shops,
+    trees: t, things, fences: grounds.get(m.key)!.fences?.slice(), signs: c.head.signs, shops: c.head.shops, landmarks: c.head.landmarks,
   }
 }
 

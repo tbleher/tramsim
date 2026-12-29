@@ -11,6 +11,7 @@ from shapely.ops import unary_union
 from .colours import Colours
 from .config import CHUNK
 from .geometry import cut
+from .storeys import Storeys
 
 CLEARANCE = 5.2      # free height for the tram below buildings, m
 SLAB = 1.3           # thickness of bridges above the tram, m
@@ -103,13 +104,13 @@ def thin(v, tri, kind):
 
 
 def read_buildings(args):
-    """Return {chunk: [(vertices, triangles, attributes)]} for one LoD2 tile.
+    """Return {chunk: [(vertices, triangles, attributes, (foot, height of a storey, storeys))]} for one LoD2 tile, and how many buildings have a known number of storeys.
 
     Bridges are also part of LoD2, as solid blocks with the road running through
     them. Those are left out where we have a deck; those across the rails become a
     slab. Any other building across the rails is opened up to CLEARANCE above them."""
-    path, wanted, ox, oy, decks, tracks, rail_points, coloured = args
-    colours = Colours(*coloured)
+    path, wanted, ox, oy, decks, tracks, rail_points, coloured, counted = args
+    colours, storeys, known = Colours(*coloured), Storeys(*counted), 0
     shapely.prepare(decks)
     shapely.prepare(tracks)
     out = collections.defaultdict(list)
@@ -120,6 +121,8 @@ def read_buildings(args):
         if not big and home(v) not in wanted:
             continue
         bridge = code.startswith("53001")
+        count, high, sure = storeys.of(code, base, v, tri, kind)
+        floors = float(v[:, 2].min()), high, count
         if bridge and base.intersects(decks) and base.intersection(decks).area > .2 * base.area:
             continue
         near = rail_points[shapely.contains_xy(base.buffer(3), rail_points[:, 0], rail_points[:, 1])] if base.intersects(tracks) else []
@@ -150,14 +153,15 @@ def read_buildings(args):
         if not bridge:
             wall, roof = colours.of(base)
             a[:, 3] = np.where((kind == 1) | (kind == 2), roof, wall)
+        known += sure
         if not big:
             keep, where = np.unique(tri, return_inverse=True)
-            out[home(v)].append((v[keep], where.reshape(-1, 3), a[keep]))
+            out[home(v)].append((v[keep], where.reshape(-1, 3), a[keep], floors))
             continue
         pieces = collections.defaultdict(list)       # huge structures (station roofs) are cut up
         for corners, look in cut(v[tri], a[tri]):
             pieces[home(corners)].append((corners, look))
         for key, l in pieces.items():
             if key in wanted:
-                out[key].append((np.concatenate([c for c, _ in l]), np.arange(3 * len(l)).reshape(-1, 3), np.concatenate([k for _, k in l])))
-    return dict(out)
+                out[key].append((np.concatenate([c for c, _ in l]), np.arange(3 * len(l)).reshape(-1, 3), np.concatenate([k for _, k in l]), floors))
+    return dict(out), known

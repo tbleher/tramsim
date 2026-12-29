@@ -6,8 +6,9 @@ import { withWindows } from './atmosphere.ts'
 import { COSTS, type Ground, type Spot } from '../model/walk.ts'
 import { barrierMeshes } from './barriers.ts'
 import { disposeFurniture, furniture } from './furniture.ts'
-import type { Index, ShopSign, StreetSign } from '../model/format.ts'
+import type { Index, Landmark, ShopSign, StreetSign } from '../model/format.ts'
 import { treeLook, type Season } from '../model/seasons.ts'
+import { Landmarks } from './landmarks.ts'
 import { ShopSigns } from './shopsigns.ts'
 import { StreetSigns } from './streetsigns.ts'
 import type { ChunkData, Mesh, Reply, Request } from '../workers/chunk-worker.ts'
@@ -18,6 +19,7 @@ const BESIDE = 420                    // this far to each side
 const PARALLEL = 6
 const SIGNS_ON = 160, SIGNS_OFF = 220 // street name signs exist only this near; further away nobody can read them
 const SMALL_ON = 200, SMALL_OFF = 260 // benches, bicycles and the like
+const MARKS_ON = 320, MARKS_OFF = 380 // memorials and fountains
 const MAP_ON = 600, MAP_PX = 256     // pictures for the small map: how near, m, and their size
 const RETRY_MS = 4000
 
@@ -26,6 +28,7 @@ interface Chunk {
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
   shops?: ShopSign[]; boards?: ShopSigns
+  landmarks?: Landmark[]; marks?: Landmarks
   things?: Float32Array; fences?: Float32Array; small?: THREE.Group
   map?: ImageBitmap; mapAsked?: boolean
   terrain?: THREE.BufferAttribute; deck?: Mesh; cost?: (cost: Uint8Array) => void
@@ -90,6 +93,7 @@ export class World {
     for (const c of this.chunks.values()) {
       if (!c.group || this.distance(c, x, y) > r) continue
       const f = c.fences ?? [], all = c.things ? thingsInTheWay(c.things) : [], left = c.cx * s, foot = c.cy * s
+      for (const [lx, ly, , , , long, wide] of c.landmarks ?? []) all.push([lx, -ly, lx, -ly, Math.max(.3, (long + wide) / 4)])
       for (let i = 0; i < f.length; i += 5) all.push([f[i], f[i + 1] - s, f[i + 2], f[i + 3] - s, f[i + 4]])
       for (const o of all) {
         const p: Obstacle = [left + o[0], foot - o[1], left + o[2], foot - o[3], o[4]]
@@ -157,6 +161,8 @@ export class World {
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
       if (c.shops && !c.boards && d < SIGNS_ON) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
       else if (c.boards && d > SIGNS_OFF) { c.boards.dispose(); c.boards = undefined }
+      if (c.landmarks && !c.marks && d < MARKS_ON) c.group!.add((c.marks = new Landmarks(c.landmarks, this.season, this.maxAnisotropy)).root)
+      else if (c.marks && d > MARKS_OFF) { c.marks.dispose(); c.marks = undefined }
       if (c.things && !c.small && d < SMALL_ON) c.group!.add(c.small = furniture(c.things, true))
       else if (c.small && d > SMALL_OFF) { disposeFurniture(c.small); c.small = undefined }
       if (this.mapped && !c.mapAsked && c.px && d < MAP_ON) {
@@ -296,6 +302,7 @@ export class World {
     c.fences = d.fences
     c.names = d.signs
     c.shops = d.shops
+    c.landmarks = d.landmarks
     this.root.add(g)
   }
 
@@ -312,6 +319,7 @@ export class World {
     if (!c.group) return
     this.removeSigns(c)
     c.boards?.dispose()
+    c.marks?.dispose()
     this.root.remove(c.group)
     c.group.traverse(o => {
       if (o instanceof THREE.InstancedMesh) o.dispose()
@@ -327,6 +335,7 @@ function geometry(m: Mesh) {
   g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3))
   if (m.uv) g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2))
   if (m.color) g.setAttribute('color', new THREE.BufferAttribute(m.color, 3, true))
+  if (m.rooms) g.setAttribute('rooms', new THREE.BufferAttribute(m.rooms, 4))
   if (m.index) g.setIndex(new THREE.BufferAttribute(m.index, 1))
   if (m.normal) g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3)); else g.computeVertexNormals()
   return g

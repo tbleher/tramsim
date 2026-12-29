@@ -19,6 +19,8 @@ export function thingsInTheWay(t: ArrayLike<number>): Obstacle[] {
   for (let i = 0; i < t.length; i += 7) {
     const x = t[i], y = t[i + 2], kind = t[i + 3], turn = t[i + 4] * Math.PI / 180, a = t[i + 5], b = t[i + 6]
     if (kind === 1) continue                             // a lamp hung up above the street
+    if (kind === 9 || kind === 10) { const u = Math.cos(turn) * a / 2, v = -Math.sin(turn) * a / 2; out.push([x - u, y - v, x + u, y + v, b / 2 + .2]); continue }      // stairs of the underground
+    if (kind === 11) { out.push([x, y, x, y, 1.1]); continue }                    // a lift
     const stands = kind === 7, half = kind === 2 || kind === 3 || stands ? a / 2 : 0, r = kind === 2 ? b / 2 : kind === 3 ? .25 : stands ? .4 : .1
     const u = (stands ? Math.cos(turn) : Math.sin(turn)) * half, v = (stands ? -Math.sin(turn) : Math.cos(turn)) * half
     out.push([x - u, y - v, x + u, y + v, r])

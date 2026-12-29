@@ -358,13 +358,14 @@ test('lamps, shelters and other things stand beside the lanes, and lamps along a
   for (const [cx, cy] of index.chunks) {
     const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
     const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
-    if (!('things' in c.head.sections)) continue
-    const t = c.i16('things')
-    for (let i = 0; i < t.length; i += 7) {
-      const [kind, deg, a, w] = t.subarray(i + 3, i + 7), x = t[i] / index.q + cx * index.chunk, y = t[i + 1] / index.q + cy * index.chunk, z = t[i + 2] / index.q + c.head.base
+    const t = c.i16('things'), all = Array.from({ length: t.length / 7 }, (_, i) => [t[7 * i] / index.q, t[7 * i + 1] / index.q, t[7 * i + 2] / index.q, ...t.subarray(7 * i + 3, 7 * i + 7)])
+    // memorials and fountains as if they were shelters: the length lies across their direction
+    for (const [x, y, z, , deg, long, wide] of c.head.landmarks ?? []) all.push([x, y, z, 2, deg, long * 10, wide * 10])
+    for (const [lx, ly, lz, kind, deg, a, w] of all) {
+      const x = lx + cx * index.chunk, y = ly + cy * index.chunk, z = lz + c.head.base
       count++
       if (kind === 1 || kind === 8) continue            // hangs high above
-      const r = deg * Math.PI / 180, along = kind === 7 ? a / 20 : 0, across = kind === 2 || kind === 3 ? a / 20 : 0, deep = kind === 2 ? w / 20 : 0
+      const r = deg * Math.PI / 180, stairs = kind >= 9 && kind <= 11, along = kind === 7 || stairs ? a / 20 : 0, across = stairs ? w / 20 : kind === 2 || kind === 3 ? a / 20 : 0, deep = kind === 2 ? w / 20 : 0
       const corners = [[along + deep, across], [along + deep, -across], [-along - deep, across], [-along - deep, -across]]
         .map(([u, v]) => [x + u * Math.cos(r) - v * Math.sin(r), y + u * Math.sin(r) + v * Math.cos(r)])
       const near = [-1, 0, 1].flatMap(gx => [-1, 0, 1].flatMap(gy => cells.get(`${Math.floor(x / 25) + gx}_${Math.floor(y / 25) + gy}`) ?? []))
@@ -379,6 +380,23 @@ test('lamps, shelters and other things stand beside the lanes, and lamps along a
     }
   }
   assert.ok(count > 100)
+  assert.deepEqual([wrong.length, ...wrong.slice(0, 20)], [0])
+})
+test('every corner of a building belongs to a record of storeys', { skip: noData }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), wrong: string[] = []
+  let windows = 0
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), f = c.i16('bfloor')
+    let corners = 0
+    for (let i = 0; i < f.length; i += 4) {
+      corners += f[i]
+      if (f[i + 3]) windows++
+      if (f[i] < 1 || f[i + 2] < 150 || f[i + 2] > 700 || f[i + 3] < 0 || f[i + 3] > 70) wrong.push(`${cx} ${cy}: ${f.subarray(i, i + 4)}`)
+    }
+    if (3 * corners !== c.i16('bpos').length) wrong.push(`${cx} ${cy}: ${corners} corners`)
+  }
+  assert.ok(windows > 100)
   assert.deepEqual([wrong.length, ...wrong.slice(0, 20)], [0])
 })
 test('trams drive through the turning loops to the next departure', { skip: notAll }, () => {

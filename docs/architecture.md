@@ -206,6 +206,33 @@ Connections from stop to stop (`web/src/model/journeys.ts`, pure; `planner.ts` i
 city model, the smallest first, so that parts come before the whole. `colour()` tones them down; pure white, pink roofs and turquoise copper stand out too much otherwise.
 At most 255 colours are kept (`colours` in `index.json`), the rarer ones take the nearest. Buildings without one keep an invented tone (`buildings()` in `chunk-worker.ts`).
 
+## Windows and storeys
+
+- `tools/tramdata/storeys.py`: `building:levels` from OSM where the height of the walls (`eaves()`) allows it, 2.3 to 5.2 m each; otherwise a storey every 3.1 m or so. Garages, churches,
+  transformers and roofs on posts, by the function code of the city model, have no windows.
+- `web/src/model/facades.ts` (pure, in the chunk worker) spreads whole windows over each wall and gives each corner its place in windows and storeys (`rooms`), so that the shader
+  (`withWindows()` in `atmosphere.ts`) only has to look at fractions. Dark panes by day, partly lit at night; from afar their average, or they would flicker.
+- Windows, entrances and memorials together cost up to 7 % of the frame time (Hauptbahnhof at night), nothing measurable at Ostbahnhof by day.
+
+## Entrances of the underground
+
+`tools/tramdata/entrances.py` chooses them, `web/src/scene/entrances.ts` and `furniture.ts` draw them.
+
+- Stairs of OSM (`highway=steps`) that lead from level 0 down, near a `railway=subway_entrance` and not in a building; stairs and escalators beside each other share one opening.
+- Nothing is dug out: over the opening lies a flat lid whose shader follows the line of sight to stairs, walls and passage. It costs two triangles.
+- The terrain model has a hollow at every flight of stairs; `fill()` raises it to the plane of the ground around. Fences, trees and furniture in an opening are left out.
+- The U on the masts is made of three bars in our own way; no logo is copied.
+
+## Memorials, works of art and fountains
+
+`tools/tramdata/landmarks.py` chooses and turns them, `web/src/scene/landmarks.ts` draws them.
+
+- `historic=memorial`, `monument`, `wayside_cross`, `wayside_shrine`, `tourism=artwork` and `amenity=fountain` of OSM within 70 m of a line, as plain bodies: `TYPES` has the shape and usual size of each
+  kind, tags and outlines come first. Left out: what is indoors, a building of its own, or only a picture on a wall.
+- A board says name, kind, artist, year and inscription or description, if there is any (`landmarks` in the chunk header), and looks to the nearest line. Only once within 25 m.
+- Stolpersteine beside each other share one board. The white bicycles for people killed in traffic have none, on purpose.
+- In winter the fountains are empty and switched off, as in the real city.
+
 ## Lamps, shelters and street furniture
 
 `tools/tramdata/furniture.py` chooses and turns them, `web/src/scene/furniture.ts` draws them.
@@ -239,7 +266,7 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 - The sun is three's `SunLight` add-on: two shadow maps that follow the view, up to 600 m (`SHADOWS`), fading out there.
   Costs about 6 % of the frame rate compared with one map of 130 m around the tram, whose edge was visible on walls.
 - Measure frame rates with one page at a time, alternating versions: other programs on the computer change them a lot.
-- Windows are drawn by the wall shader (`withWindows`) in a fixed grid, only at night; the data has no windows.
+- Windows: see "Windows and storeys"; the data has none.
 - Street lamps: the mapped ones stand in the chunks (`things`), those beside the ride are also in `line_*.json` (`lamps`). `web/src/model/lamps.ts` (pure) fills the gaps with invented
   ones above the track; only the 8 nearest of both are real lights. All share the material `bulb`.
 - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.

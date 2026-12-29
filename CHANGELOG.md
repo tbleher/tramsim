@@ -4,6 +4,9 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-29
 
+- Windows on the houses also by day, one row per storey, with the number of storeys from OpenStreetMap where it knows it. Windows are no longer cut at the corners; garages and churches have none.
+- Memorials, works of art and fountains from OpenStreetMap near the lines, as simple bodies with a board that says what they are. Fountains are off in winter.
+- Entrances of the underground: openings with stairs and escalators, lifts, and masts with the U.
 - Changing: one walks from one platform to the next, round houses and over crossings, while the old vehicle leaves. "Weg überspringen" skips it.
 - One no longer waits inside a hedge or right behind a shelter, but at the nearest free spot of the platform.
 
