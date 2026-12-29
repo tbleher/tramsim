@@ -38,6 +38,8 @@ Then open the address that is shown, usually http://localhost:5173/.
 `tools/build_data.py` without `--route` builds everything. That downloads about 5 GB, takes up to 11 GB of disk space in `raw/`, and about 20 minutes more for the
 calculation. The result is about 200 MB.
 
+The announcements are made separately, once the data is built: see the top of `tools/make_voice.py`. Without them the game runs, but nobody speaks.
+
 `--route LINE` builds a whole line, and can be repeated: `--route 19 --route 100`. `--route LINE:FROM:TO` builds a piece of a tram line; names of stops are
 matched from their beginning. Each run replaces the result of the one before, so name every line you want. Downloads are kept in `raw/`.
 
@@ -52,6 +54,7 @@ matched from their beginning. Each run replaces the result of the one before, so
 | Folder | Contents |
 |---|---|
 | `tools/build_data.py`, `tools/tramdata/` | Data build, one module per step |
+| `tools/make_voice.py` | Recordings of the announcements |
 | `web/src/model/` | Rides, timetable, connections, traffic, lights, sun: pure functions, tested |
 | `web/src/vehicles/` | Tram and buses, modelled in code |
 | `web/src/scene/` | City, sky, signs, displays, the other vehicles |
@@ -99,6 +102,7 @@ The repository contains no city data; the build downloads it from the publishers
 | Timetable: MVG | CC BY 4.0 | [Open Data München](https://opendata.muenchen.de/dataset/mvg-fahrplandaten-solldaten) |
 | Timetable of the regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV) | CC BY 4.0 | [MVV open data](https://www.mvv-muenchen.de/fahrplanauskunft/fuer-entwickler/opendata/index.html) (2026-12-28) |
 | Map: OpenStreetMap contributors | ODbL 1.0 | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| Voice of the announcements: "Thorsten" by Thorsten Müller, spoken with Piper | CC0 1.0 | [Thorsten-Voice](https://github.com/thorstenMueller/Thorsten-Voice), [model card](https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD) |
 | three.js | MIT | `web/public/lizenzen.html` |
 | Noto Sans (sign letters) | SIL OFL 1.1 | [`signfont.LICENSE.txt`](web/src/scene/signfont.LICENSE.txt) |
 

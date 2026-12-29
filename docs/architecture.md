@@ -259,7 +259,7 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 
 ## Sound
 
-`web/src/model/sounds.ts` (pure) says what is to be heard, `web/src/scene/sound.ts` makes it with Web Audio from noise and oscillators; nothing is recorded or loaded. `hear()` in `main.ts` joins them.
+`web/src/model/sounds.ts` (pure) says what is to be heard, `web/src/scene/sound.ts` makes it with Web Audio from noise and oscillators; only the announcements are loaded. `hear()` in `main.ts` joins them.
 
 - Lasting sounds (rolling, motor, squealing) are functions of speed, acceleration and place, so they need no state. Doors, signal, bell and brakes are moments of the ride (`cues()`), played when the clock
   passes them, never after a jump.
@@ -268,8 +268,10 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
   (`audible` in `others.ts`).
 - Browsers allow sound only after a click or key, so it is made at the first one (`wake()`). It is suspended while paused, loading, hidden or switched off. Button "Ton" or key T, on at first; the choice is
   kept in `localStorage` (`ton`).
-- Announcements: `web/src/model/announcements.ts` (pure) writes the text and spells out the abbreviations of the stop names, `web/src/scene/speech.ts` has it spoken by the browser, only inside the vehicle.
-  Only voices installed on the device are used (`localService`); online ones, often the only ones in Chrome on Linux, would tell their maker the stops. Without one it stays silent.
+- Announcements: `web/src/model/announcements.ts` (pure) writes the sentences and spells out the abbreviations of the stop names; `Sound.say()` plays a recording of each, only inside the vehicle.
+  `tools/make_voice.py` makes them (`web/public/voice/`, not in git) with a free voice and program on the developer's computer. A file is named by a checksum of its sentence, so new data
+  needs only what is new, and old and new versions of the page can share the folder. Run it after every data build; the tests fail if a recording is missing. How to correct a wrongly
+  spoken name: `SAY` in that file. The voices of the browser are not used: many devices have no German one, and online ones would send every stop to their maker.
 - To check it without ears, give `Sound` an `OfflineAudioContext` and look at the spectrum.
 
 ## Light and seasons

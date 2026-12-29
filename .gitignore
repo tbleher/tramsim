@@ -2,6 +2,8 @@
 /raw/
 /web/public/data/
 /web/public/data.new/
+# made by tools/make_voice.py
+/web/public/voice/
 /web/dist/
 /web/reports/
 node_modules/

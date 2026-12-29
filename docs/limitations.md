@@ -99,7 +99,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - No weather, no cars, no pedestrians.
 - **All sounds are made up** from noise and tones, after the general idea of an old tram and a diesel bus: they are not recorded, and real buses here are partly electric. Which bends squeal is guessed
   from their radius, the bell rings at every third departure. There is no noise of the city.
-- **Stops are only announced where the device has a German voice of its own**, which is often missing in Chrome on Linux. It is not the voice of MVG, and some names may sound odd.
+- **The announcements are spoken by a computer voice**, not that of MVG, and it may say some names wrongly. A few abbreviations in the names of stops are not spelled out.
 
 ## Technical
 

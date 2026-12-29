@@ -1,4 +1,4 @@
-// Makes the sounds of the vehicles with Web Audio, from noise and simple tones. Nothing is recorded, nothing is loaded.
+// Makes the sounds of the vehicles with Web Audio, from noise and simple tones. Only the announcements are files, made by tools/make_voice.py.
 import { fading, type Cue, type Levels } from '../model/sounds.ts'
 
 /** A vehicle as the listener hears it. */
@@ -7,6 +7,7 @@ type Place = 'inside' | 'outside'
 
 const LOUD = .75                        // of everything
 const SOFT = .09                        // s in which levels follow
+const DUCKED = .5                       // of it while somebody speaks
 const PASSING = 3                       // other vehicles heard at once
 
 function noise(ctx: BaseAudioContext): AudioBuffer {
@@ -77,6 +78,8 @@ export class Sound {
   private blink = false
   private idle = 0                      // when it became silent
   private going = false
+  private speaker: BiquadFilterNode     // small loudspeakers in the ceiling have no bass
+  private speech?: { nodes: AudioBufferSourceNode[] }
 
   constructor(readonly ctx: BaseAudioContext) {
     const press = ctx.createDynamicsCompressor()         // keeps a passing tram from being too loud
@@ -85,6 +88,10 @@ export class Sound {
     this.out = ctx.createGain()
     this.out.gain.value = 0
     this.out.connect(press).connect(ctx.destination)
+    this.speaker = ctx.createBiquadFilter()
+    this.speaker.type = 'highpass'
+    this.speaker.frequency.value = 260
+    this.speaker.connect(ctx.destination)
     this.hiss = noise(ctx)
     this.own = new Voice(ctx, this.hiss, this.out)
     this.others = Array.from({ length: PASSING }, () => new Voice(ctx, this.hiss, this.out))
@@ -112,6 +119,32 @@ export class Sound {
     for (const h of near) (this.others.find(v => v.id === h.id) ?? this.others.find(v => !v.id))?.set(h, inside, false)
     if (inside && ticking !== this.blink) this.tick(ticking)
     this.blink = ticking
+  }
+
+  /** Says recorded sentences one after the other; the vehicle becomes a little quieter meanwhile. A missing file is left out. */
+  async say(files: string[]) {
+    this.hush()
+    const mine = this.speech = { nodes: [] as AudioBufferSourceNode[] }, { ctx } = this
+    const load = async (f: string) => { try { const r = await fetch(f); return r.ok ? await ctx.decodeAudioData(await r.arrayBuffer()) : null } catch { return null } }
+    const buffers = (await Promise.all(files.map(load))).filter(b => !!b)
+    if (this.speech !== mine || !buffers.length) return              // the passenger has got off meanwhile, or paused
+    let at = ctx.currentTime + .1
+    this.out.gain.setTargetAtTime(LOUD * DUCKED, at, .1)
+    for (const b of buffers) {
+      const n = ctx.createBufferSource()
+      n.buffer = b
+      n.connect(this.speaker)
+      n.start(at)
+      at += b.duration + .35
+      mine.nodes.push(n)
+    }
+    mine.nodes.at(-1)!.onended = () => { if (this.speech === mine) this.hush() }
+  }
+  hush() {
+    if (!this.speech) return
+    for (const n of this.speech.nodes) { n.onended = null; n.stop(); n.disconnect() }
+    this.speech = undefined
+    if (this.going) this.out.gain.setTargetAtTime(LOUD, this.ctx.currentTime, .3)
   }
 
   cue(cue: Cue, bus: boolean) {

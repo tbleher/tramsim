@@ -8,8 +8,7 @@ import { Ride, Track, type LineData, type State } from './model/ride.ts'
 import { TrafficLights } from './scene/lightposts.ts'
 import { Indicators, lit, SOON } from './model/indicators.ts'
 import { Bends, between, cues, levels, type Timed } from './model/sounds.ts'
-import { announcement } from './model/announcements.ts'
-import { allowSpeech, canSpeak, hush, say } from './scene/speech.ts'
+import { announcement, clip } from './model/announcements.ts'
 import { Sound, type Heard } from './scene/sound.ts'
 import { OtherTrams } from './scene/others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './model/seasons.ts'
@@ -431,7 +430,7 @@ function drawMap(r: Ride, s: number, now: number) {
 
 // Sound. Browsers allow it only after a click or a key, so it is made then. The choice is remembered like that of the map.
 let sound: Sound | null = null, loud = true
-function wake() { if (!sound && loud) try { sound = new Sound(new AudioContext()); allowSpeech() } catch { loud = false } }
+function wake() { if (!sound && loud) try { sound = new Sound(new AudioContext()) } catch { loud = false } }
 for (const n of ['click', 'keydown'] as const) addEventListener(n, wake)
 function setSound(on: boolean) { loud = on; $('sound').setAttribute('aria-pressed', String(on)) }
 function toggleSound() {
@@ -439,14 +438,14 @@ function toggleSound() {
   try { localStorage.setItem('ton', loud ? '1' : '') } catch { /* then not */ }
 }
 $('sound').onclick = toggleSound
-document.addEventListener('visibilitychange', () => { if (document.hidden) { sound?.play(false); hush() } })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { sound?.play(false); sound?.hush() } })
 const ear = new THREE.Vector3(), right = new THREE.Vector3()
 function hear(r: Ride, st: State, signal: number) {
   const on = loud && !paused && !waiting && !document.hidden, from = heard
   heard = t
   if (!sound) return
   sound.play(on)
-  if (!on) return hush()
+  if (!on) return sound.hush()
   right.set(1, 0, 0).applyQuaternion(camera.quaternion)
   const seen = (x: number, y: number, z: number) => { ear.set(x, y, z).sub(camera.position); const distance = ear.length(); return { distance: distance - 2, pan: distance ? .8 * ear.dot(right) / Math.max(distance, 8) : 0 } }
   const bus = !!r.data.bus, half = lengthOf(r.data) / 2, inside = view !== 'outside' && !platform && !walk
@@ -454,15 +453,15 @@ function hear(r: Ride, st: State, signal: number) {
   const a = st.standing ? 0 : (r.at(t + .3).v - r.at(Math.max(0, t - .3)).v) / .6
   const rest: Heard[] = others.audible.map(o => ({ ...o, ...seen(o.x, camera.position.y, -o.y) }))
   sound.update({ id: 'own', bus, levels: levels(bus, st.v, a, bends?.at(st.s)), ...own }, rest, inside ? 'inside' : 'outside', signal !== 0)
-  if (!inside) hush()
+  if (!inside) sound.hush()
   for (const c of between(planned, from, t)) if (c.cue !== 'announce') sound.cue(c.cue, bus); else if (inside) announce(r, c.stop!)
 }
 /** Only heard in the vehicle. On a connection the voice also says where to change, unlike in reality. */
 function announce(r: Ride, stop: number) {
   const leg = tour?.journey.legs[tour.leg], next = tour?.journey.legs[tour.leg + 1], off = leg && stop === placeOff(leg)
   if (leg && stop > placeOff(leg)) return
-  say(announcement(r.data.stops[stop].name, { end: stop === r.data.stops.length - 1 && !r.data.beyond, there: off && !next,
-    change: off && next ? { line: index.lines[next.line].line, to: destination(index.lines[next.line], next.trip) } : undefined }))
+  sound!.say(announcement(r.data.stops[stop].name, { end: stop === r.data.stops.length - 1 && !r.data.beyond, there: off && !next,
+    change: off && next ? { line: index.lines[next.line].line, to: destination(index.lines[next.line], next.trip) } : undefined }).map(s => `voice/${clip(s)}`))
 }
 
 let last = performance.now(), odd = false, pace = 16      // pace: ms per frame, smoothed
@@ -502,7 +501,7 @@ function frame(now: number) {
     }
     updateHud(ride)
     drawMap(ride, st.s, now)
-  } else { sound?.play(false); hush() }
+  } else { sound?.play(false); sound?.hush() }
   air.centre(camera)
   renderer.render(scene, camera)
   requestAnimationFrame(frame)
@@ -816,7 +815,7 @@ async function init() {
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get sound() { return sound }, canSpeak, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get sound() { return sound }, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

@@ -29,6 +29,7 @@ again() {       # a command that may fail because of the connection
 
 cd ../web
 test -s public/data/index.json || { echo "No city data: run tools/build_data.py first" >&2; exit 1; }
+test -d public/voice || { echo "No announcements: run tools/make_voice.py first" >&2; exit 1; }
 [ -n "${TARGET:-}" ] || WHOLE=1 npm test          # also fails if lines are missing
 DATA=data-$(sha1sum public/data/index.json | cut -c1-10)
 VITE_DATA=$DATA/ npm run build

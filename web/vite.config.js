@@ -6,10 +6,10 @@ import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 const freshData = {
   name: 'fresh-data',
   configureServer(server) {
-    server.middlewares.use('/data', (req, res) => {
-      const name = req.url.split('?')[0].slice(1), file = new URL(`public/data/${name}`, import.meta.url)
-      if (!/^[\w-]+\.(json|bin)$/.test(name) || !existsSync(file)) { res.statusCode = 404; return res.end() }
-      res.setHeader('Content-Type', name.endsWith('.json') ? 'application/json' : 'application/octet-stream')
+    for (const folder of ['data', 'voice']) server.middlewares.use(`/${folder}`, (req, res) => {
+      const name = req.url.split('?')[0].slice(1), file = new URL(`public/${folder}/${name}`, import.meta.url)
+      if (!/^[\w-]+\.(json|bin|mp3)$/.test(name) || !existsSync(file)) { res.statusCode = 404; return res.end() }
+      res.setHeader('Content-Type', name.endsWith('.json') ? 'application/json' : name.endsWith('.mp3') ? 'audio/mpeg' : 'application/octet-stream')
       res.setHeader('Cache-Control', 'no-cache')
       createReadStream(file).on('error', () => res.destroy()).pipe(res)
     })
