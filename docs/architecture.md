@@ -46,7 +46,8 @@ can be tested without a browser.
 ## Tracks and turning loops
 
 - The track comes from the OSM route relation, checked against the MVG shape, smoothed with a spline. Line 29 has no
-  relation: it uses the MVG shape, and where that leaves the mapped rails, the track of another line (`repair()`).
+  relation: it uses the MVG shape. Where a way leaves the mapped rails, the track of another line is taken (`repair()`), also for relations: those of 14 and N19
+  still contain a track near Westbad that was moved. A test checks that every tram stays on rails.
 - Turning loops: `Rails` and `add_loops()` search the way from each last stop to the first stop of the opposite direction
   in the tram tracks of OSM and append it to the path (`turn` in `line_*.json` is its end; `s` of the stops counts from
   the start of the longer path). Rides go on through the loop; stops, arrivals and departures do not include it.

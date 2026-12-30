@@ -73,18 +73,20 @@ def curved_tracks(tram):
 
 
 def repair(shape, others):
-    """Where the timetable shape leaves the rails, take the track of another line that shares both ends of that part.
+    """Where a way leaves the rails, take the track of another line that shares both ends of that part.
 
-    Only needed for lines without a route relation in OSM."""
+    That happens to the timetable shape, and to route relations of OSM that still contain a track which was moved."""
     ways = overpass(f'[out:json][timeout:60];way({CITY})["railway"="tram"];out geom;', "rails")
     rails = unary_union([LineString([TO_UTM.transform(p["lon"], p["lat"]) for p in w["geometry"]]) for w in ways])
     shapely.prepare(rails)
     at = np.arange(0, shape.length, 5)
     probe = shapely.line_interpolate_point(shape, at)
     off = np.flatnonzero(shapely.distance(rails, probe) > 1)
+    if not len(off):
+        return shape
     lines = [l for r in others if (l := stitch(r)) is not None]
     pts, s = [], 0
-    for run in np.split(off, np.flatnonzero(np.diff(off) > 10) + 1) if len(off) else []:
+    for run in np.split(off, np.flatnonzero(np.diff(off) > 10) + 1):
         i, j = max(0, run[0] - 2), min(len(at) - 1, run[-1] + 2)
         best = None
         for l in lines:
@@ -92,9 +94,10 @@ def repair(shape, others):
             if max(l.distance(probe[i]), l.distance(probe[j])) < 1 and .8 < (b - a) / (at[j] - at[i]) < 1.2:
                 part = shapely.ops.substring(l, a, b)
                 far = float(shapely.distance(part, probe[i:j + 1]).max())
-                if far < 40 and (best is None or far < best[0]):
+                on = shapely.distance(rails, shapely.line_interpolate_point(part, np.arange(0, part.length, 5))).max() < 1      # others may contain the same old track
+                if on and far < 40 and (best is None or far < best[0]):
                     best = far, part
-        log(f"  timetable shape is off the rails from {at[i]} to {at[j]} m: {'corrected' if best else 'NOT corrected'}")
+        log(f"  off the rails from {at[i]} to {at[j]} m: {'corrected' if best else 'NOT corrected'}")
         if best:
             pts += [*shapely.ops.substring(shape, s, at[i]).coords, *best[1].coords]
             s = at[j]
@@ -123,9 +126,10 @@ def make_path(trip, relations, start, end, others):
     dev, line = best
     if dev > 3:
         log(f"  no OSM route follows the timetable shape{f' (best {dev:.1f} m)' if line else ''}, using the shape itself")
-        line = repair(shape, others)
+        line = shape
     else:
         log(f"  OSM track follows the MVG shape, mean deviation {dev:.2f} m")
+    line = repair(line, others)
     line = curve(line.coords)
     pos = [line.project(Point(s["xy"])) for s in stops]
     lo, hi = max(0, pos[0] - RUNOUT), min(line.length, pos[-1] + RUNOUT)

@@ -266,6 +266,42 @@ test('all chunk files are intact', { skip: noData }, () => {
     assert.equal(c.head.runs.reduce((a, x) => a + x, 0) * 3, c.i16('rail').length)
   }
 })
+test('every tram stays on the rails', { skip: noData }, () => {
+  const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), cells = new Map<string, number[][]>(), wrong: string[] = []
+  for (const [cx, cy] of index.chunks) {
+    const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
+    const c = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), v = c.i16('rail')
+    if (!v.length) continue
+    const P = (i: number) => [v[3 * i] / index.q + cx * index.chunk, v[3 * i + 1] / index.q + cy * index.chunk]
+    let at = 0
+    for (const n of c.head.runs) {
+      for (let i = at + 1; i < at + n; i++) {
+        const [x0, y0] = P(i - 1), [x1, y1] = P(i), parts = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4) || 1
+        for (const key of new Set(Array.from({ length: parts + 1 }, (_, k) => `${Math.floor((x0 + (x1 - x0) * k / parts) / 10)}_${Math.floor((y0 + (y1 - y0) * k / parts) / 10)}`))) {
+          if (!cells.has(key)) cells.set(key, [])
+          cells.get(key)!.push([x0, y0, x1, y1])
+        }
+      }
+      at += n
+    }
+  }
+  for (const l of index.lines) {
+    if (l.bus) continue
+    const { path, step } = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')) as LineData
+    let off = 0
+    for (let i = 0; i < path.length; i += 3) {
+      const x = path[i], y = path[i + 1], gx = Math.floor(x / 10), gy = Math.floor(y / 10)
+      let near = 9
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const [x0, y0, x1, y1] of cells.get(`${gx + a}_${gy + b}`) ?? []) {
+        const dx = x1 - x0, dy = y1 - y0, k = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)))
+        near = Math.min(near, Math.hypot(x - x0 - k * dx, y - y0 - k * dy))
+      }
+      if (near > 1) off += step
+    }
+    if (off > 10) wrong.push(`${l.file}: ${off} m`)
+  }
+  assert.deepEqual(wrong, [])
+})
 test('nothing stands in the way of the tram', { skip: noData }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'))
   // The path at 1 m and 3 m above the rails, as segments sorted into 25 m cells.
