@@ -10,6 +10,7 @@ import { Indicators, lit, SOON } from './model/indicators.ts'
 import { Bends, between, cues, levels, type Timed } from './model/sounds.ts'
 import { announcement, clip } from './model/announcements.ts'
 import { Sound, type Heard } from './scene/sound.ts'
+import { pixels } from './scene/wires.ts'
 import { OtherTrams } from './scene/others.ts'
 import { dateOf, seasonOf, SEASONS, type Season } from './model/seasons.ts'
 import { Sharpness } from './model/sharpness.ts'
@@ -390,6 +391,7 @@ function resize() {
   const w = innerWidth, h = innerHeight
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * (held || sharpness.value))
   renderer.setSize(w, h, false)
+  pixels.value = renderer.domElement.height
   camera.aspect = w / h
   camera.updateProjectionMatrix()
 }

@@ -7,6 +7,7 @@ import { cabin } from '../vehicles/ptype.ts'
 import { lampsAlong, type Lamp } from '../model/lamps.ts'
 import type { Ride } from '../model/ride.ts'
 import type { Vehicle } from '../vehicles/tram.ts'
+import { wireMaterial } from './wires.ts'
 
 const HEIGHT = 7.3                    // invented street lamps hang from cross wires above the overhead line
 const LIT = 8, BEHIND = 48            // only the nearest lamps really light the street
@@ -28,7 +29,8 @@ export class Atmosphere {
   private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private street = Array.from({ length: LIT }, () => new THREE.PointLight('#ffd9a0', 0, 60, 2))
   private head = new THREE.SpotLight('#fff1d0', 0, 90, .5, .7, 1.4)
-  private wire = new THREE.LineBasicMaterial({ color: '#24272b' })
+  private wire = wireMaterial(.008)
+  private hanging = new THREE.MeshBasicMaterial({ transparent: true })          // the invented lamps, only there while they give light
   private hung?: THREE.Group
   private lamps: Lamp[] = []
   private power = 0
@@ -73,7 +75,7 @@ export class Atmosphere {
 
   setDate(date: Date) { this.date = date; this.last = NaN }
 
-  /** The lamps along a ride. Those on the map stand in the chunks; the invented ones between them are drawn here. */
+  /** The lamps along a ride. Those on the map stand in the chunks; the invented ones between them are drawn here, and only in the dark. */
   setRide(ride: Ride) {
     this.last = NaN
     if (this.hung) {
@@ -82,7 +84,7 @@ export class Atmosphere {
     }
     this.lamps = lampsAlong(ride.length, ride.data.lamps ?? [], s => { const p = ride.point(s); return { ...p, z: p.z + HEIGHT } })
     const invented = this.lamps.filter(l => !l.real), g = this.hung = new THREE.Group()
-    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.27, 10, 5).scale(1, .55, 1), bulb, invented.length), m = new THREE.Matrix4(), span: number[] = []
+    const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.27, 10, 5).scale(1, .55, 1), this.hanging, invented.length), m = new THREE.Matrix4(), span: number[] = []
     invented.forEach(({ s }, i) => {
       const p = ride.point(s), a = ride.point(s - 1), b = ride.point(s + 1), l = Math.hypot(b.x - a.x, b.y - a.y) || 1
       bulbs.setMatrixAt(i, m.makeTranslation(p.x, p.z + HEIGHT, -p.y))
@@ -112,6 +114,10 @@ export class Atmosphere {
     this.power = lampsAt(elevation)
     this.head.intensity = 55 * this.power
     bulb.color.lerpColors(BULB_OFF, BULB_ON, this.power).multiplyScalar(night ? 1 : Math.min(1, .4 + l.ambient / 4))
+    const seen = Math.min(1, this.power * 2)             // they appear as they begin to shine
+    if (this.hung) this.hung.visible = seen > 0
+    this.hanging.color.copy(bulb.color)
+    this.hanging.opacity = this.wire.opacity = seen
     windows.share.value = windowsAt(clock)
     windows.glow.value = Math.min(1, Math.max(0, (3 - elevation) / 6))
     cabin.value = Math.min(1, Math.max(0, (6 - elevation) / 8))

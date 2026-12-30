@@ -1,5 +1,6 @@
 // Keeps the part of the city around the tram in memory: loads ahead, drops behind.
 import * as THREE from 'three'
+import { wireMaterial } from './wires.ts'
 import { distance, thingsInTheWay, type Obstacle } from '../model/waiting.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { withWindows } from './atmosphere.ts'
@@ -45,7 +46,7 @@ export class World {
   private mat = {
     building: withWindows(new THREE.MeshLambertMaterial({ vertexColors: true })),
     rail: new THREE.MeshLambertMaterial({ color: '#a3a9ae', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }),
-    wire: new THREE.LineBasicMaterial({ color: '#24272b' }),
+    wire: wireMaterial(.02),             // a little thicker than in reality, as it belongs to the picture
     stone: new THREE.MeshLambertMaterial({ color: '#b9ab93', side: THREE.DoubleSide }),
     tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
     bare: thickened(new THREE.MeshLambertMaterial({ vertexColors: true })),

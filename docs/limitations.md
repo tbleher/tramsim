@@ -88,7 +88,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **Shop names hang where a shop is mapped, not where its real sign is**: on the nearest free facade, all in the same
   style and larger than real ones. Shops deep inside a building or without a wall nearby (kiosks), and where no room is
   left, have none. Offices, surgeries, and names in other scripts are left out.
-- **Street lamps are partly invented**: OpenStreetMap has them street by street. Where the way of a ride has no mapped lamp for more than 52 m, invented ones hang above it. Height and
+- **Street lamps are partly invented**: OpenStreetMap has them street by street. Where the way of a ride has no mapped lamp for more than 52 m, invented ones hang above it, but only in the dark. Height and
   arm of the mapped ones are guessed where the map says nothing, and the arm always points to the nearest road.
 - **Shelters and street furniture only as far as they are mapped**, all of one simple type each and within 70 m of a line. Shelters mapped as a point without outline are missing, as are
   all that would stand in the lane of a vehicle. Which way a bench looks is mostly guessed, and the bicycles are invented.

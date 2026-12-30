@@ -289,7 +289,8 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 - Measure frame rates with one page at a time, alternating versions: other programs on the computer change them a lot.
 - Windows: see "Windows and storeys"; the data has none.
 - Street lamps: the mapped ones stand in the chunks (`things`), those beside the ride are also in `line_*.json` (`lamps`). `web/src/model/lamps.ts` (pure) fills the gaps with invented
-  ones above the track; only the 8 nearest of both are real lights. All share the material `bulb`.
+  ones above the track; only the 8 nearest of both are real lights. The mapped ones share the material `bulb`; the invented ones appear only as they begin to shine (`hanging` in `atmosphere.ts`), by day they would only be in the view.
+- Wires (`web/src/scene/wires.ts`): WebGL draws lines one pixel wide at any distance, so they become transparent by the part of the pixel that the real wire would fill.
 - The saloon light is part of the tram's shader (`lit()` in `ptype.ts`), not a light source.
 - Seasons (`web/src/model/seasons.ts`, pure): a fixed date for the sun, looks of the trees, colours of the green ground. Choice
   "Jahreszeit" on the start page; not remembered. Changing it drops the loaded chunks, which come back from the cache.

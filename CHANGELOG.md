@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-30
 
+- Wires fade with distance as thin wires do, and the invented lamps above the track with their wires are only there in the dark.
 - The vehicles sound more real: rumble and rattle come from recordings of a Munich tram and a city bus, the motor is much quieter and less clean.
 
 ## 2026-12-29

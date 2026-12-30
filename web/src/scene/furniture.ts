@@ -1,6 +1,7 @@
 // Lamps, shelters, benches and other things in the street of one chunk, each kind modelled in code, merged into a few meshes.
 import * as THREE from 'three'
 import { bulb } from './atmosphere.ts'
+import { wireMaterial } from './wires.ts'
 import { LIFT, lids, MOVING, SIGN, signs, STAIRS } from './entrances.ts'
 
 /** Kinds as in tools/tramdata/furniture.py; a and b of each are explained there. */
@@ -10,7 +11,7 @@ export const THING = 7
 
 export const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
 export const glass = new THREE.MeshLambertMaterial({ color: '#b9d3dc', transparent: true, opacity: .32, side: THREE.DoubleSide, depthWrite: false })
-const wire = new THREE.LineBasicMaterial({ color: '#24272b' })
+const wire = wireMaterial(.008)
 
 type Shape = { pos: Float32Array; normal: Float32Array }
 export const flat = (g: THREE.BufferGeometry): Shape => {
