@@ -97,8 +97,9 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
   snow. The timetable is the same in every season.
 - No weather, no cars, no pedestrians.
-- **All sounds are made up** from noise and tones, after the general idea of an old tram and a diesel bus: they are not recorded, and real buses here are partly electric. Which bends squeal is guessed
-  from their radius, the bell rings at every third departure. There is no noise of the city.
+- **The sounds are only partly real.** Rumble and rattle are recordings of a Munich tram and of a city bus, but which types these were, and how fast they went, is not known; each repeats after 11 to 18 s.
+  Motor, squealing, doors, bell and signals are made up from noise and tones. Real buses here are partly electric. Which bends squeal is guessed from their radius, the bell rings at every third
+  departure. There is no noise of the city.
 - **The announcements are spoken by a computer voice**, not that of MVG, and it may say some names wrongly. A few abbreviations in the names of stops are not spelled out.
 
 ## Technical

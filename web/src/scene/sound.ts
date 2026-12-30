@@ -1,4 +1,5 @@
-// Makes the sounds of the vehicles with Web Audio, from noise and simple tones. Only the announcements are files, made by tools/make_voice.py.
+// Makes the sounds of the vehicles with Web Audio: loops of real rides (tools/make_sounds.py), over them motor, bends, doors and signals from noise
+// and simple tones. The announcements are files made by tools/make_voice.py.
 import { fading, type Cue, type Levels } from '../model/sounds.ts'
 
 /** A vehicle as the listener hears it. */
@@ -9,6 +10,10 @@ const LOUD = .75                        // of everything
 const SOFT = .09                        // s in which levels follow
 const DUCKED = .5                       // of it while somebody speaks
 const PASSING = 3                       // other vehicles heard at once
+const EDGE = .25                        // s around each loop that repeat it, as in tools/make_sounds.py
+const LOOPS = ['tram-still', 'tram-slow', 'tram-fast', 'tram-outside', 'bus-still', 'bus-slow', 'bus-fast'] as const
+type Loop = typeof LOOPS[number]
+type Loops = Partial<Record<Loop, AudioBuffer>>
 
 function noise(ctx: BaseAudioContext): AudioBuffer {
   const b = ctx.createBuffer(1, ctx.sampleRate * 5, ctx.sampleRate), d = b.getChannelData(0)
@@ -21,51 +26,86 @@ class Voice {
   id = ''
   readonly input: GainNode              // also takes the single sounds
   private bus?: boolean
-  private roll: GainNode; private rollTone: BiquadFilterNode
-  private motor: GainNode; private motorTone: BiquadFilterNode; private tones: OscillatorNode[]
+  private playing = new Map<string, { source: AudioBufferSourceNode; gain: GainNode }>()
+  private motor: GainNode; private motorTone: BiquadFilterNode; private tones: OscillatorNode[]; private grind: BiquadFilterNode
   private squeal: GainNode; private whistles: BiquadFilterNode[]
-  private wall: BiquadFilterNode; private level: GainNode; private side: StereoPannerNode
+  private wall: BiquadFilterNode; private bright: BiquadFilterNode; private level: GainNode; private side: StereoPannerNode
 
-  constructor(private ctx: BaseAudioContext, hiss: AudioBuffer, out: AudioNode) {
+  constructor(private ctx: BaseAudioContext, hiss: AudioBuffer, private loops: Loops, out: AudioNode) {
     const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g }
     const filter = (type: BiquadFilterType, f: number, q = .7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b }
-    const source = ctx.createBufferSource()
-    source.buffer = hiss
-    source.loop = true
-    source.start(0, Math.random() * 4)
+    const noise = (rate = 1) => {
+      const n = ctx.createBufferSource()
+      n.buffer = hiss
+      n.loop = true
+      n.playbackRate.value = rate
+      n.start(0, Math.random() * 4)
+      return n
+    }
+    const source = noise()
     this.input = gain(1)
     this.wall = filter('lowpass', 2000)
     this.level = gain()
     this.side = ctx.createStereoPanner()
     this.input.connect(this.wall).connect(this.level).connect(this.side).connect(out)
-    this.rollTone = filter('lowpass', 200)
-    this.roll = gain()
-    source.connect(this.rollTone).connect(this.roll).connect(this.input)
+    this.bright = filter('highshelf', 300)               // the recordings from inside, as they would be outside
+    this.bright.gain.value = 9
+    this.bright.connect(this.input)
+    // No motor is a clean tone: its pitch trembles, and the gears add noise around it.
     this.motorTone = filter('lowpass', 400)
     this.motor = gain()
-    this.tones = [0, 1, 2].map(() => { const o = ctx.createOscillator(); o.connect(this.motorTone); o.start(); return o })
+    const tremble = gain(700), slowly = filter('lowpass', 9)
+    noise(.5).connect(slowly).connect(tremble)
+    this.tones = [0, 1, 2].map(() => { const o = ctx.createOscillator(); tremble.connect(o.detune); o.connect(this.motorTone); o.start(); return o })
+    this.grind = filter('bandpass', 200, 5)
+    source.connect(this.grind).connect(gain(4)).connect(this.motor)
     this.motorTone.connect(this.motor).connect(this.input)
     this.squeal = gain()
-    this.whistles = [1480, 2310, 3170].map(f => { const b = filter('bandpass', f, 55); source.connect(b).connect(this.squeal); return b })
-    this.squeal.connect(this.input)
+    const flutter = gain(.6), uneven = gain(14), quick = filter('lowpass', 14)
+    noise(.7).connect(quick).connect(uneven).connect(flutter.gain)
+    this.whistles = [1480, 2310, 3170].map(f => { const b = filter('bandpass', f, 40); source.connect(b).connect(flutter); return b })
+    flutter.connect(this.squeal).connect(this.input)
+  }
+  /** Sets how loud the recordings are; each starts at a random place when it is first needed. */
+  private mix(wanted: Partial<Record<Loop, number>>, pace: number, dry: boolean) {
+    const now = this.ctx.currentTime
+    for (const name of LOOPS) for (const way of [true, false]) {
+      const key = name + way, loud = way === dry ? wanted[name] ?? 0 : 0, buffer = this.loops[name]
+      let p = this.playing.get(key)
+      if (!p) {
+        if (!buffer || loud < .001) continue
+        const source = this.ctx.createBufferSource(), gain = this.ctx.createGain(), length = buffer.duration - 2 * EDGE
+        source.buffer = buffer
+        source.loop = true
+        source.loopStart = EDGE / 2
+        source.loopEnd = EDGE / 2 + Math.floor(length * 10 + .01) / 10      // the loops are cut to tenths of a second, mp3 may add some silence
+        gain.gain.value = 0
+        source.connect(gain).connect(way ? this.level : name === 'tram-outside' ? this.input : this.bright)
+        source.start(0, EDGE / 2 + Math.random() * length)
+        this.playing.set(key, p = { source, gain })
+      }
+      p.gain.gain.setTargetAtTime(loud, now, SOFT)
+      p.source.playbackRate.setTargetAtTime(pace, now, .3)
+    }
   }
   set(h: Heard, inside: boolean, own: boolean) {
     const now = this.ctx.currentTime, to = (p: AudioParam, v: number, soft = SOFT) => p.setTargetAtTime(v, now, soft)
-    const { rolling, motor, pitch, squeal } = h.levels, fresh = this.id !== h.id
-    if (this.bus !== h.bus) this.tones.forEach((o, i) => { o.type = h.bus ? (['sawtooth', 'square', 'triangle'] as const)[i] : (['sawtooth', 'triangle', 'triangle'] as const)[i] })
+    const { still, slow, fast, pace, motor, pitch, squeal } = h.levels, fresh = this.id !== h.id, dry = inside && own
+    if (this.bus !== h.bus) this.tones.forEach((o, i) => { o.type = h.bus ? (['sawtooth', 'triangle', 'triangle'] as const)[i] : 'triangle' })
     this.bus = h.bus
     this.id = h.id
-    const parts = h.bus ? [1, .5, 2.01] : [1, 2.01, 3.98]
-    this.tones.forEach((o, i) => fresh ? o.frequency.setValueAtTime(pitch * parts[i], now) : to(o.frequency, pitch * parts[i]))
-    to(this.motorTone.frequency, h.bus ? 260 + 450 * motor : Math.max(250, pitch * 1.6))
-    to(this.motor.gain, motor * (h.bus ? .17 : .16))
-    to(this.rollTone.frequency, h.bus ? 180 + 700 * rolling : 140 + 520 * rolling)
-    to(this.roll.gain, rolling * (h.bus ? .7 : 1.6))
-    to(this.squeal.gain, squeal * squeal * 1.3)
+    this.mix(h.bus ? { 'bus-still': still, 'bus-slow': slow, 'bus-fast': fast } : dry ? { 'tram-still': still, 'tram-slow': slow, 'tram-fast': fast }
+      : { 'tram-still': still / 2, 'tram-outside': Math.hypot(slow, fast) }, pace, dry)
+    const parts = h.bus ? [1, .5, 2.01] : [1, 2.01, 3.98], soft = h.bus ? .22 : SOFT           // an automatic gearbox slips from gear to gear
+    this.tones.forEach((o, i) => fresh ? o.frequency.setValueAtTime(pitch * parts[i], now) : to(o.frequency, pitch * parts[i], soft))
+    to(this.grind.frequency, pitch * (h.bus ? 3 : 2), soft)
+    to(this.motorTone.frequency, h.bus ? 160 + 260 * motor : Math.max(200, pitch * 1.2))
+    to(this.motor.gain, motor * (h.bus ? .045 : .03) * (inside ? 1 : 1.6))
+    to(this.squeal.gain, squeal * squeal * .8)
     this.whistles.forEach((w, i) => to(w.frequency, [1480, 2310, 3170][i] * (1 + .05 * Math.sin(now * (1.3 + i)) - .06 * (1 - squeal)), .3))
-    to(this.wall.frequency, inside ? own ? 1500 : 700 : 9000 * fading(h.distance / 4) + 900)
-    to(this.level.gain, inside ? own ? .8 : .55 * fading(h.distance) : fading(h.distance))
-    to(this.side.pan, inside && own ? 0 : h.pan)
+    to(this.wall.frequency, inside ? own ? 3000 : 700 : 9000 * fading(h.distance / 4) + 900)
+    to(this.level.gain, inside ? own ? 1.3 : .8 * fading(h.distance) : 1.3 * fading(h.distance))
+    to(this.side.pan, dry ? 0 : h.pan)
   }
   quiet() { this.id = ''; this.level.gain.setTargetAtTime(0, this.ctx.currentTime, SOFT) }
 }
@@ -80,6 +120,8 @@ export class Sound {
   private going = false
   private speaker: BiquadFilterNode     // small loudspeakers in the ceiling have no bass
   private speech?: { nodes: AudioBufferSourceNode[] }
+  private loops: Loops = {}
+  readonly ready: Promise<unknown>      // the recordings of the rides; without them only motor, doors and signals are heard
 
   constructor(readonly ctx: BaseAudioContext) {
     const press = ctx.createDynamicsCompressor()         // keeps a passing tram from being too loud
@@ -93,8 +135,13 @@ export class Sound {
     this.speaker.frequency.value = 260
     this.speaker.connect(ctx.destination)
     this.hiss = noise(ctx)
-    this.own = new Voice(ctx, this.hiss, this.out)
-    this.others = Array.from({ length: PASSING }, () => new Voice(ctx, this.hiss, this.out))
+    this.own = new Voice(ctx, this.hiss, this.loops, this.out)
+    this.others = Array.from({ length: PASSING }, () => new Voice(ctx, this.hiss, this.loops, this.out))
+    this.ready = Promise.all(LOOPS.map(async name => { const b = await this.load(`sounds/${name}.mp3`); if (b) this.loops[name] = b }))
+  }
+
+  private async load(file: string): Promise<AudioBuffer | null> {
+    try { const r = await fetch(file); return r.ok ? await this.ctx.decodeAudioData(await r.arrayBuffer()) : null } catch { return null }
   }
 
   /** Nothing is heard unless this is called with `true`; the computer rests meanwhile. */
@@ -125,8 +172,7 @@ export class Sound {
   async say(files: string[]) {
     this.hush()
     const mine = this.speech = { nodes: [] as AudioBufferSourceNode[] }, { ctx } = this
-    const load = async (f: string) => { try { const r = await fetch(f); return r.ok ? await ctx.decodeAudioData(await r.arrayBuffer()) : null } catch { return null } }
-    const buffers = (await Promise.all(files.map(load))).filter(b => !!b)
+    const buffers = (await Promise.all(files.map(f => this.load(f)))).filter(b => !!b)
     if (this.speech !== mine || !buffers.length) return              // the passenger has got off meanwhile, or paused
     let at = ctx.currentTime + .1
     this.out.gain.setTargetAtTime(LOUD * DUCKED, at, .1)

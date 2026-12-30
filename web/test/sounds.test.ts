@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import { Bends, between, cues, fading, levels, revs } from '../src/model/sounds.ts'
 import { Ride, Track, type LineData } from '../src/model/ride.ts'
 
@@ -7,9 +8,25 @@ const straight = (length: number) => Array.from({ length: length + 1 }, (_, i) =
 const line = (more: Partial<LineData> = {}): LineData => ({ line: '1', color: '#000000', headsign: '', step: 1, path: straight(900),
   stops: [{ name: 'A', s: 20, arr: 0, dep: 0 }, { name: 'B', s: 400, arr: 60, dep: 80 }, { name: 'C', s: 800, arr: 140, dep: 140 }], ...more })
 
-test('a standing tram is silent, a standing bus idles', () => {
-  assert.deepEqual([levels(false, 0, 0).motor, levels(false, 0, 0).rolling, levels(false, 0, 0, 1).squeal], [0, 0, 0])
-  assert.ok(levels(true, 0, 0).motor > .1)
+test('a standing tram only murmurs, a standing bus idles', () => {
+  const tram = levels(false, 0, 0, 1), bus = levels(true, 0, 0)
+  assert.deepEqual([tram.motor, tram.slow, tram.fast, tram.squeal, bus.slow, bus.fast], [0, 0, 0, 0, 0, 0])
+  assert.ok(tram.still > 0 && bus.still > 0 && bus.motor > .1)
+})
+test('driving becomes louder with the speed, without a jump between the recordings', () => {
+  for (const bus of [false, true]) {
+    let before = 0
+    for (let v = 0; v <= 22; v += .1) {
+      const l = levels(bus, v, 0), loud = Math.hypot(l.slow, l.fast)
+      assert.ok(loud >= before - 1e-9 && loud - before < .08 && loud <= 1 + 1e-9, `${v} m/s`)
+      before = loud
+    }
+    assert.ok(levels(bus, 3, 0).fast === 0 && levels(bus, 13, 0).slow < .01)
+  }
+})
+test('the recordings are there', () => {
+  const used = [...readFileSync(new URL('../src/scene/sound.ts', import.meta.url), 'utf8').match(/const LOOPS = \[(.*?)\]/)![1].matchAll(/'([\w-]+)'/g)].map(m => m[1])
+  assert.deepEqual(readdirSync(new URL('../public/sounds', import.meta.url)).sort(), used.map(n => n + '.mp3').sort())
 })
 test('the hum rises with the speed, the bus changes gear', () => {
   assert.ok(levels(false, 10, 0).pitch > 2 * levels(false, 4, 0).pitch)

@@ -1,9 +1,12 @@
 // What is to be heard of a vehicle? Pure maths from the ride, so going back, skipping and pausing work. `scene/sound.ts` makes the sounds.
-// All of it is invented after the general idea of an old tram and a diesel bus, nothing is recorded or measured.
+// Rumble and rattle are recordings of real rides, cut by tools/make_sounds.py; how loud they are at which speed follows those rides, whose speed is guessed.
 import type { Ride, Track } from './ride.ts'
 
 export interface Levels {
-  rolling: number           // 0..1: wheels on rails or road
+  still: number             // 0..1 each: the recordings of standing, driving slowly and driving fast
+  slow: number
+  fast: number
+  pace: number              // how fast the recordings are played, 1 as recorded
   motor: number             // 0..1
   pitch: number             // Hz of the motor
   squeal: number            // 0..1: wheels in tight bends
@@ -25,10 +28,12 @@ export function revs(v: number): number {
 
 /** v: speed in m/s, a: acceleration in m/s², bend: 0..1 from `Bends`. */
 export function levels(bus: boolean, v: number, a: number, bend = 0): Levels {
-  const fast = clamp(v / TOP), pull = clamp(a), brake = clamp(-a)
-  if (bus) return { rolling: .55 * fast ** 1.3, motor: .3 + .15 * fast + .5 * pull, pitch: revs(v) / 60 * 3, squeal: 0 }       // six cylinders fire three times a turn
-  const moving = clamp(v / 1.5)
-  return { rolling: fast ** 1.1, motor: moving * (.18 + .25 * fast + .5 * pull + .3 * brake), pitch: LOWEST + HUM * v, squeal: bend * clamp((v - .8) / 3) }
+  const x = clamp(v / TOP), pull = clamp(a), brake = clamp(-a), moving = clamp(v / 1.5)
+  // From slow to fast with the same power in between. In the recordings a tram is about 14 dB louder when fast than when standing, a bus 9 dB.
+  const mix = clamp((v - 4) / 7) * Math.PI / 2, loud = bus ? .4 + .6 * x : .3 + .7 * x ** 1.2
+  const common = { still: bus ? .35 : .2, slow: moving * loud * Math.cos(mix), fast: moving * loud * Math.sin(mix), pace: .88 + .2 * x }
+  if (bus) return { ...common, motor: .3 + .15 * x + .5 * pull, pitch: revs(v) / 60 * 3, squeal: 0 }       // six cylinders fire three times a turn
+  return { ...common, motor: moving * (.18 + .25 * x + .5 * pull + .3 * brake), pitch: LOWEST + HUM * v, squeal: bend * clamp((v - .8) / 3) }
 }
 
 const STEP = 2, REACH = 4               // m between samples; heading over this much on either side

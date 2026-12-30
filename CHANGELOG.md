@@ -2,6 +2,10 @@
 
 The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
 
+## 2026-12-30
+
+- The vehicles sound more real: rumble and rattle come from recordings of a Munich tram and a city bus, the motor is much quieter and less clean.
+
 ## 2026-12-29
 
 - The stops are announced, with the changes on a connection.

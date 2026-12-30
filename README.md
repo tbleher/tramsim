@@ -16,7 +16,7 @@ OpenStreetMap, and the timetables of MVG and MVV.
 - Other trams and buses on their way by the timetable, departure displays, traffic lights
 - Sun, shadows and lamps by time of day and season
 - Street lamps, shelters, benches, bicycle stands, hedges, fences and marked crossings where OpenStreetMap has them
-- Sound of trams and buses, made in the browser without recordings
+- Sound of trams and buses, from recordings of real rides and sounds made in the browser
 - Windows by the number of storeys, entrances of the underground, memorials with boards, and fountains
 - Views from the cab, from a seat and from outside
 
@@ -55,6 +55,7 @@ matched from their beginning. Each run replaces the result of the one before, so
 |---|---|
 | `tools/build_data.py`, `tools/tramdata/` | Data build, one module per step |
 | `tools/make_voice.py` | Recordings of the announcements |
+| `tools/make_sounds.py` | Loops for the sound of the vehicles, cut from recordings (the results are in git) |
 | `web/src/model/` | Rides, timetable, connections, traffic, lights, sun: pure functions, tested |
 | `web/src/vehicles/` | Tram and buses, modelled in code |
 | `web/src/scene/` | City, sky, signs, displays, the other vehicles |
@@ -103,6 +104,7 @@ The repository contains no city data; the build downloads it from the publishers
 | Timetable of the regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV) | CC BY 4.0 | [MVV open data](https://www.mvv-muenchen.de/fahrplanauskunft/fuer-entwickler/opendata/index.html) (2026-12-28) |
 | Map: OpenStreetMap contributors | ODbL 1.0 | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | Voice of the announcements: "Thorsten" by Thorsten Müller, spoken with Piper | CC0 1.0 | [Thorsten-Voice](https://github.com/thorstenMueller/Thorsten-Voice), [model card](https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD) |
+| Sounds of the rides: [breiti](https://freesound.org/people/breiti/sounds/584385/), [krakenkraft](https://freesound.org/people/krakenkraft/sounds/562128/), [SKrafft](https://freesound.org/people/SKrafft/sounds/508428/) | CC0 1.0 | the pages of the recordings on Freesound |
 | three.js | MIT | `web/public/lizenzen.html` |
 | Noto Sans (sign letters) | SIL OFL 1.1 | [`signfont.LICENSE.txt`](web/src/scene/signfont.LICENSE.txt) |
 

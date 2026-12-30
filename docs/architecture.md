@@ -259,12 +259,16 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 
 ## Sound
 
-`web/src/model/sounds.ts` (pure) says what is to be heard, `web/src/scene/sound.ts` makes it with Web Audio from noise and oscillators; only the announcements are loaded. `hear()` in `main.ts` joins them.
+`web/src/model/sounds.ts` (pure) says what is to be heard, `web/src/scene/sound.ts` makes it with Web Audio. `hear()` in `main.ts` joins them.
 
-- Lasting sounds (rolling, motor, squealing) are functions of speed, acceleration and place, so they need no state. Doors, signal, bell and brakes are moments of the ride (`cues()`), played when the clock
+- Rumble and rattle are loops from recordings of real rides (`web/public/sounds/`, 0.9 MB, in git), cut by `tools/make_sounds.py`: standing, slow and fast, for tram and bus, and a tram from outside. They are mixed
+  by speed (`still`, `slow`, `fast`), all with the same loudness in the file. The motor lies quietly over them, as it has to follow the speed; clean loud tones sound like an organ.
+  Pieces were chosen with a speech detector (Silero VAD, also on the recording without its bass), so that nobody is heard talking. A loop has a multiple of 0.1 s and 0.25 s more at both ends, for the shift of mp3 decoders.
+  Until they are loaded, or if that fails, only the other sounds are heard.
+- Lasting sounds (loops, motor, squealing) are functions of speed, acceleration and place, so they need no state. Doors, signal, bell and brakes are moments of the ride (`cues()`), played when the clock
   passes them, never after a jump.
 - `Bends`: how much a tram squeals, by the radius of the way; about a tenth of the time it moves.
-- Inside, everything comes through a low-pass filter. Outside, on platforms and on foot, the nearest point of the vehicle sets loudness and side. The three nearest other vehicles within 110 m are heard too
+- Inside, everything but the loops, which were recorded there, comes through a low-pass filter. Outside, on platforms and on foot, the nearest point of the vehicle sets loudness and side. The three nearest other vehicles within 110 m are heard too
   (`audible` in `others.ts`).
 - Browsers allow sound only after a click or key, so it is made at the first one (`wake()`). It is suspended while paused, loading, hidden or switched off. Button "Ton" or key T, on at first; the choice is
   kept in `localStorage` (`ton`).
@@ -272,7 +276,7 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
   `tools/make_voice.py` makes them (`web/public/voice/`, not in git) with a free voice and program on the developer's computer. A file is named by a checksum of its sentence, so new data
   needs only what is new, and old and new versions of the page can share the folder. Run it after every data build; the tests fail if a recording is missing. How to correct a wrongly
   spoken name: `SAY` in that file. The voices of the browser are not used: many devices have no German one, and online ones would send every stop to their maker.
-- To check it without ears, give `Sound` an `OfflineAudioContext` and look at the spectrum.
+- To check it without ears, give `Sound` an `OfflineAudioContext` wait for `ready`, and compare the spectrum with that of the recordings.
 
 ## Light and seasons
 
