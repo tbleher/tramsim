@@ -138,6 +138,12 @@ export class World {
     return best
   }
 
+  /** The square at a place, for debugging. */
+  square(x: number, y: number) {
+    const s = this.index.chunk, square = `${Math.floor(x / s)}_${Math.floor(y / s)}`, c = this.chunks.get(square)
+    return { square, state: !this.known.has(square) ? 'nicht gebaut' : c?.state === 'ready' ? 'geladen' : c?.state === 'failed' ? 'Fehler' : 'lädt' }
+  }
+
   private post(c: Chunk, m: Request) { this.workers[Math.abs(c.cx + c.cy) % 2].postMessage(m) }
 
   private distance(c: { cx: number; cy: number }, x: number, y: number) {

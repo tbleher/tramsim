@@ -22,6 +22,8 @@ import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
 import { metres, Planner } from './ui/planner.ts'
 import { copyOf, openReport, reporting } from './ui/report.ts'
 import { BEHIND_TRAM, findWay, turned, WALL, walkSeconds, Way } from './model/walk.ts'
+import { bearing, eyeFromText, eyeToText, FAST, fly, KEYS, places, SPEEDS, type Eye } from './model/freecam.ts'
+import type { FreePanel } from './ui/free.ts'
 import { APPROACH, before, nextArrival } from './model/jump.ts'
 import { Minimap, type Part } from './ui/minimap.ts'
 import { RouteMap } from './ui/routemap.ts'
@@ -79,6 +81,10 @@ let first = 0                         // the earliest moment of this ride to go 
 let taken: Pick<Moment, 'file' | 'day' | 'trip' | 'stand'> | null = null        // what was boarded, for error reports
 // On foot to the next platform; meanwhile the ride before goes on without the passenger.
 let walk: { way: Way; t0: number; go: number; t1: number; to: Platform; y: number } | null = null
+// The free camera, a tool for debugging, only if the address has #frei; the ride goes on without it.
+const freeing = params.has('frei')
+let free: Eye | null = null, panel: FreePanel | null = null, speed = 15, told = 0
+const held = new Set<string>()        // keys
 const DOORS = 3, ALIGHT = 6           // s after the arrival until the passenger is on, or off
 
 /** Beside the doors at the front, or where hedges and shelters leave room; looking to where the vehicle comes from. */
@@ -145,10 +151,13 @@ function fade() { const e = $('fade'); e.classList.remove('on'); void e.offsetWi
 
 function setView(v: View) {
   view = v
-  vehicle.driver.visible = v !== 'cab' || !!platform || !!walk       // in the cab the passenger sits there
   ;[yaw, pitch] = platform || walk ? [0, 0] : v === 'outside' ? [-2.6, .17] : vehicle.views[v].look
+  showView()
+}
+function showView() {
+  vehicle.driver.visible = view !== 'cab' || !!platform || !!walk || !!free       // in the cab the passenger sits there
   for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) {
-    b.setAttribute('aria-pressed', String(b.dataset.view === v))
+    b.setAttribute('aria-pressed', String(!free && b.dataset.view === view))
     b.disabled = !!platform || !!walk
   }
   $('skip').textContent = walk ? 'Weg überspringen' : platform ? 'Nicht warten' : 'Nächster Halt'
@@ -257,6 +266,8 @@ function aboard() {
 }
 function leave() {
   ride = taken = null
+  setFree(null)
+  if (freeing) { panel?.show(null, false); history.replaceState(null, '', '#frei') }
   tour = platform = stood = walk = null
   others.clear()
   $('hud').hidden = true
@@ -364,6 +375,11 @@ function showTour(r: Ride, { legs, walk: after }: Journey, k: number, st: State)
 // ---------------------------------------------------------------- frame
 const eye = new THREE.Vector3(), aim = new THREE.Vector3(), turn = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ')
 function placeCamera() {
+  if (free) {
+    camera.position.set(free.x, free.z, -free.y)
+    camera.quaternion.setFromEuler(euler.set(free.pitch, free.heading, 0))
+    return
+  }
   const foot = onFoot()
   if (foot) {
     camera.position.copy(foot.eye)
@@ -386,10 +402,10 @@ function placeCamera() {
 }
 
 const sharpness = new Sharpness()
-let held = 0                          // share of the resolution fixed from the console, for measuring
+let kept = 0                          // share of the resolution fixed from the console, for measuring
 function resize() {
   const w = innerWidth, h = innerHeight
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * (held || sharpness.value))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * (kept || sharpness.value))
   renderer.setSize(w, h, false)
   pixels.value = renderer.domElement.height
   camera.aspect = w / h
@@ -425,7 +441,7 @@ function drawMap(r: Ride, s: number, now: number) {
   if ($('map').hidden && !large.open || now - drawn < MAP_MS) return
   drawn = now
   const a = r.point(s - 3), b = r.point(s + 3)
-  const here = { vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: walk ? walk.way.point(walked()) : platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined, way: walk?.way.rest(walked()) }
+  const here = { vehicle: r.point(s), heading: Math.atan2(b.y - a.y, b.x - a.x), me: free ? { x: free.x, y: free.y } : walk ? walk.way.point(walked()) : platform ? { x: platform.eye.x, y: -platform.eye.z } : undefined, way: walk?.way.rest(walked()) }
   for (const e of [$('map'), large]) e.classList.toggle('night', !air.shadows)
   if (large.open) routeMap.draw(here); else map.draw(here)
 }
@@ -450,7 +466,7 @@ function hear(r: Ride, st: State, signal: number) {
   if (!on) return sound.hush()
   right.set(1, 0, 0).applyQuaternion(camera.quaternion)
   const seen = (x: number, y: number, z: number) => { ear.set(x, y, z).sub(camera.position); const distance = ear.length(); return { distance: distance - 2, pan: distance ? .8 * ear.dot(right) / Math.max(distance, 8) : 0 } }
-  const bus = !!r.data.bus, half = lengthOf(r.data) / 2, inside = view !== 'outside' && !platform && !walk
+  const bus = !!r.data.bus, half = lengthOf(r.data) / 2, inside = view !== 'outside' && !platform && !walk && !free
   const own = [-half, -half / 2, 0, half / 2, half].map(u => { const p = r.point(st.s + u); return seen(p.x, p.z + 1, -p.y) }).reduce((a, b) => b.distance < a.distance ? b : a)
   const a = st.standing ? 0 : (r.at(t + .3).v - r.at(Math.max(0, t - .3)).v) / .6
   const rest: Heard[] = others.audible.map(o => ({ ...o, ...seen(o.x, camera.position.y, -o.y) }))
@@ -478,8 +494,9 @@ function frame(now: number) {
     if (!paused && !waiting) t = Math.min(end, t + dt * rate)
     if (platform && t >= ride.arrivals[platform.stop] + DOORS) aboard()
     else if (tour && !platform && !waiting && !boarding && t >= end && tour.journey.legs[tour.leg + 1]) walk ? change() : setOff()
-    const st = ride.at(t), s = platform ? ride.data.stops[platform.stop].s : st.s, here = walk ? walk.way.point(walked()) : platform ? { x: platform.eye.x, y: -platform.eye.z } : ride.point(s)
-    const ahead = dist.map(d => ride!.point(Math.min(s + d, ride!.length)))
+    if (free && held.size) free = fly(free, held, speed * dt * (held.has('ShiftLeft') || held.has('ShiftRight') ? FAST : 1))
+    const st = ride.at(t), s = platform ? ride.data.stops[platform.stop].s : st.s, here = free ? { x: free.x, y: free.y } : walk ? walk.way.point(walked()) : platform ? { x: platform.eye.x, y: -platform.eye.z } : ride.point(s)
+    const ahead = free ? [] : dist.map(d => ride!.point(Math.min(s + d, ride!.length)))
     world.update(here, ahead)
     if (waiting && world.progress(here) === 1 && (others.ready || performance.now() - boarded > 5000)) {
       waiting = false
@@ -498,11 +515,12 @@ function frame(now: number) {
     hear(ride, st, signal)
     air.setTime(fixed ? fixed * 3600 : ride.start + t)
     if ((odd = !odd) || !air.shadows) {
-      if (walk) air.around(here.x, here.y, air.shadows ? [] : world.lamps(here.x, here.y, 90)); else air.follow(s)
+      if (walk || free) air.around(here.x, here.y, air.shadows ? [] : world.lamps(here.x, here.y, 90)); else air.follow(s)
       renderer.shadowMap.needsUpdate = air.shadows
     }
     updateHud(ride)
     drawMap(ride, st.s, now)
+    if (freeing) tellFree(now)
   } else { sound?.play(false); sound?.hush() }
   air.centre(camera)
   renderer.render(scene, camera)
@@ -514,19 +532,23 @@ let drag: { x: number; y: number } | null = null
 canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId) })
 canvas.addEventListener('pointermove', e => {
   if (!drag) return
-  const k = view === 'outside' ? .006 : .0035, dir = view === 'outside' ? -1 : 1
-  yaw += (e.clientX - drag.x) * k * dir
-  pitch = Math.max(-1.2, Math.min(1.4, pitch + (e.clientY - drag.y) * k))
+  const k = view === 'outside' && !free ? .006 : .0035, dir = view === 'outside' ? -1 : 1
+  if (free) free = { ...free, heading: free.heading + (e.clientX - drag.x) * k, pitch: Math.max(-1.55, Math.min(1.55, free.pitch + (e.clientY - drag.y) * k)) }
+  else {
+    yaw += (e.clientX - drag.x) * k * dir
+    pitch = Math.max(-1.2, Math.min(1.4, pitch + (e.clientY - drag.y) * k))
+  }
   drag = { x: e.clientX, y: e.clientY }
   $('hint').style.opacity = '0'
 })
 for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(n, () => { drag = null })
 canvas.addEventListener('wheel', e => {
   e.preventDefault()
-  if (view === 'outside') zoom = Math.max(8, Math.min(160, zoom * Math.exp(e.deltaY * .001)))
+  if (free) speed = Math.max(SPEEDS[0], Math.min(SPEEDS[1], speed * Math.exp(-e.deltaY * .002)))
+  else if (view === 'outside') zoom = Math.max(8, Math.min(160, zoom * Math.exp(e.deltaY * .001)))
   else { camera.fov = Math.max(25, Math.min(80, camera.fov + e.deltaY * .02)); camera.updateProjectionMatrix() }
 }, { passive: false })
-for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.onclick = () => setView(b.dataset.view as View)
+for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.onclick = () => { free = null; setView(b.dataset.view as View) }
 $('pause').onclick = () => setPaused(!paused)
 $('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
 $('skip').onclick = skip
@@ -537,7 +559,7 @@ $('leave').onclick = leave
 const streetView = $<HTMLAnchorElement>('streetview'), gaze = new THREE.Vector3()
 function aimStreetView() {
   if (!ride) return
-  if (platform || walk) {
+  if (platform || walk || free) {
     camera.getWorldDirection(gaze)
     streetView.href = streetViewUrl(index.origin[0] + camera.position.x, index.origin[1] - camera.position.z, gaze.x, -gaze.z)
     return
@@ -550,23 +572,26 @@ for (const n of ['pointerenter', 'pointerdown', 'focus'] as const) streetView.ad
 streetView.addEventListener('click', () => { aimStreetView(); setPaused(true) })
 
 // ---------------------------------------------------------------- error reports
+const momentNow = (): Moment => ({ ...taken!, t, view, look: [yaw, pitch, zoom], fov: camera.fov, date: date.toISOString().slice(0, 10), light: fixed || undefined })
+/** The link to what is on the screen now, with the place of the free camera. */
+const linkNow = () => toHash(momentNow()) + (free ? `&frei=${eyeToText(free, index.origin)}` : '')
 /** Everything needed to see this moment again, and what else may explain it. */
 function describe(r: Ride): string {
   const st = r.at(t), stops = r.data.stops, i = index.lines.find(l => l.file === taken!.file)!, [ox, oy] = index.origin
   const place = (x: number, y: number) => { const p = toLatLon(ox + x, oy + y); return `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}` }
   const at = r.point(st.s), look = camera.getWorldDirection(gaze), gl = renderer.getContext(), gpu = gl.getExtension('WEBGL_debug_renderer_info')
-  const moment: Moment = { ...taken!, t, view, look: [yaw, pitch, zoom], fov: camera.fov, date: date.toISOString().slice(0, 10), light: fixed || undefined }
-  const bearing = Math.round((Math.atan2(look.x, -look.z) * 180 / Math.PI + 360) % 360)
+  const moment = momentNow()
+  const towards = Math.round((Math.atan2(look.x, -look.z) * 180 / Math.PI + 360) % 360)
   aimStreetView()
   return [
-    `Dieselbe Stelle im Spiel: ${location.origin}${location.pathname}${toHash(moment)}`,
+    `Dieselbe Stelle im Spiel: ${location.origin}${location.pathname}${linkNow()}`,
     `Street View: ${streetView.href}`,
     '',
     `Fahrt: ${i.bus ? 'Bus' : 'Tram'} ${i.line} Richtung ${r.data.headsign} (${taken!.file}), Fahrplan ${DAYS[taken!.day]}`,
     `Uhrzeit im Spiel: ${clock(r.start + t, true)}, ${t.toFixed(1)} s nach der Abfahrt`,
     `Ort: ${walk ? `zu Fuß beim Umsteigen, noch ${Math.round(walk.way.length - walked())} m (der Link führt zum Fahrzeug davor)` : platform ? `wartet an ${stops[platform.stop].name}` : `${st.turning ? 'Wendeschleife nach' : st.standing ? 'hält an' : 'vor'} ${stops[st.stop].name}, ${Math.round(st.v * 3.6)} km/h`}${waiting ? ', Umgebung lädt noch' : ''}`,
     `Fahrzeug: ${place(at.x, at.y)}, ${st.s.toFixed(1)} m ab Beginn der Strecke`,
-    `Kamera: ${place(camera.position.x, -camera.position.z)}, ${camera.position.y.toFixed(1)} m hoch, Blick nach ${bearing}°, Ansicht ${view}`,
+    `Kamera: ${place(camera.position.x, -camera.position.z)}, ${camera.position.y.toFixed(1)} m hoch, Blick nach ${towards}°, Ansicht ${free ? 'frei' : view}`,
     `Jahreszeit: ${SEASONS[season].name} (${moment.date})${fixed ? `, Licht von ${fixed} Uhr` : ''}`,
     ...tour ? [`Verbindung, Teil ${tour.leg + 1}: ${tour.journey.legs.map(l => `${vehicleName(l)} (${index.lines[l.line].stops[l.from]} bis ${index.lines[l.line].stops[l.to]})`).join(', dann ')}`] : [],
     `Zeitraffer: ${rate}×, Karte: ${$('map').hidden ? 'aus' : 'an'}`,
@@ -604,8 +629,11 @@ async function revisit(m: Moment) {
 }
 
 addEventListener('keydown', e => {
-  if (!ride || reporting() || e.ctrlKey || e.metaKey || e.altKey) return
-  if ('123'.includes(e.key) && (platform || walk)) return
+  if (!ride || reporting() || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
+  if (free && (KEYS[e.code] || e.key === 'Shift')) { held.add(e.code); return }
+  if (freeing && e.key.toLowerCase() === 'f' && !e.repeat) return setFree(free ? null : eyeNow())
+  if ('123'.includes(e.key) && (platform || walk) && !free) return
+  if ('123'.includes(e.key)) free = null
   if (e.key === '1') setView('cab')
   else if (e.key === '2') setView('seat')
   else if (e.key === '3') setView('outside')
@@ -615,6 +643,51 @@ addEventListener('keydown', e => {
   else if (e.key === 't') toggleSound()
   else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPaused(!paused) }
 })
+
+// ---------------------------------------------------------------- free camera
+addEventListener('keyup', e => held.delete(e.code))
+addEventListener('blur', () => held.clear())
+if (freeing) addEventListener('hashchange', () => location.reload())          // another link in the same tab
+else addEventListener('hashchange', () => { if (new URLSearchParams(location.hash.slice(1)).has('frei')) location.reload() })
+function eyeNow(): Eye {
+  euler.setFromQuaternion(camera.quaternion)
+  return { x: camera.position.x, y: -camera.position.z, z: camera.position.y, heading: euler.y, pitch: euler.x }
+}
+function setFree(e: Eye | null) {
+  free = e
+  held.clear()
+  showView()
+  told = 0
+}
+/** The panel and the address, twice a second. */
+function tellFree(now: number) {
+  if (!panel || !taken || now - told < 500) return
+  told = now
+  const { lat, lon } = toLatLon(index.origin[0] + (free?.x ?? 0), index.origin[1] + (free?.y ?? 0)), ground = free && world.height(free.x, free.y, free.z)
+  panel.show(free && { lat, lon, z: free.z, above: ground == null ? undefined : free.z - ground, bearing: bearing(free.heading), ...world.square(free.x, free.y), speed, pace }, true)
+  history.replaceState(null, '', free ? linkNow() : `${linkNow()}&frei`)
+}
+/** To a line or a stop, with the ride that leaves there next. */
+async function visit(text: string): Promise<string> {
+  const now = munichNow(), found = places(index.lines, text)
+  if (!found.length) return `„${text}“ gibt es nicht.`
+  if (boarding) return 'Noch einen Moment bitte.'
+  try {
+    const all = (await Promise.all(found.slice(0, 30).map(async ({ ride, stop }) => trips(await getTimes(index.lines[ride].times), now.day)
+      .filter(t => serves(t, stop) && stop < lastStop(t)).map(trip => ({ ride, stop, trip, time: departure(trip, stop) }))))).flat().sort((a, b) => a.time - b.time)
+    const c = all.find(c => c.time >= now.time + 20) ?? all[0]
+    if (!c) return 'Hier fährt heute nichts.'
+    tour = null
+    await board(c.ride, 0, c.stop, c.trip, now.day)
+    if (!ride) return 'Das hat nicht geklappt.'
+    const s = ride.data.stops[c.stop - c.trip.first].s, p = ride.point(s), q = ride.point(s - 2), l = Math.hypot(p.x - q.x, p.y - q.y) || 1, dx = (p.x - q.x) / l, dy = (p.y - q.y) / l
+    // to the right of the vehicle, ahead of it and higher, looking back at it
+    const x = p.x + 28 * dx + 14 * dy, y = p.y + 28 * dy - 14 * dx
+    setFree({ x, y, z: p.z + 9, heading: Math.atan2(x - p.x, p.y - y), pitch: -.22 })
+    const { line, stops } = index.lines[c.ride]
+    return `Linie ${line}, ${stops[c.stop]}`
+  } catch (e) { return `Das hat nicht geklappt (${(e as Error).message}).` }
+}
 
 // ---------------------------------------------------------------- start
 /** Line number on the line's colour; some official colours are light, line 28 is white; night lines are black. */
@@ -813,11 +886,16 @@ async function init() {
   const moment = fromHash(location.hash)               // the link in an error report
   if (moment) await revisit(moment)
   else if (index.lines[direct]) await board(direct, Number(params.get('t')) || 0)
+  if (freeing) {
+    panel = new (await import('./ui/free.ts')).FreePanel(visit, () => setFree(free ? null : eyeNow()))
+    const at = eyeFromText(params.get('frei'), index.origin)
+    if (ride && at) setFree(at)
+  }
 }
 init()
 
 // for tests and curiosity in the console
-Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { held = v; resize() }, get waiting() { return waiting }, get sound() { return sound }, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
+Object.assign(window, { tramsim: { get t() { return t }, set t(v: number) { t = v }, get ride() { return ride }, get lights() { return lights }, get others() { return others }, tram, get vehicle() { return vehicle }, air, get displays() { return displays }, sharpness, hold(v: number) { kept = v; resize() }, get waiting() { return waiting }, get sound() { return sound }, get tour() { return tour }, get platform() { return platform }, get walk() { return walk }, get free() { return free }, get world() { return world }, get map() { return map }, get routeMap() { return routeMap },
   get nearby() { return world && ride ? world.progress(ride.point(ride.at(t).s), 200) : 0 },
   set light(h: number) { fixed = h },
   look(y: number, p: number, z = zoom) { yaw = y; pitch = p; zoom = z },

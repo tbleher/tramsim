@@ -6,6 +6,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 - 21 more regional buses: 258, 259, 261, 265, 266, 268 and X208 in the Würm valley, 720, 722, 724 and 726 in Dachau, 211, 212, 217, 220, X200 and X204 in the southeast,
   231 to Ismaning, 294 to Garching-Hochbrück, 860 and 862 between Freiham, Olching and Fürstenfeldbruck.
+- A free camera for debugging, hidden behind `#frei` in the address: search for a line or stop, fly anywhere, and copy a link to exactly this view.
 - Lines 14 and N19 run on their rails between Am Knie and Westbad; they used to run up to 12 m beside them.
 - Wires fade with distance as thin wires do, and the invented lamps above the track with their wires are only there in the dark.
 - The vehicles sound more real: rumble and rattle come from recordings of a Munich tram and a city bus, the motor is much quieter and less clean.

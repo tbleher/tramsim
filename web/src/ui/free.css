@@ -1,0 +1,10 @@
+#free { position: fixed; left: 1rem; top: 12rem; width: 17rem; padding: .6rem .7rem; color: #fff; background: #0f2233e6; border-radius: 4px; font-size: .85rem; }
+#free form { display: flex; gap: .4rem; }
+#free input { flex: 1; min-width: 0; min-height: 2.2rem; padding: 0 .5rem; font: inherit; color: var(--ink); background: #fff; border: 0; border-radius: 3px; }
+#free button, #free a { display: inline-flex; align-items: center; min-height: 2.2rem; padding: 0 .55rem; font: inherit; color: #fff; background: #315675; border: 0; border-radius: 3px; cursor: pointer; text-decoration: none; }
+#free button:focus-visible, #free a:focus-visible, #free input:focus-visible { outline: 3px solid var(--amber); outline-offset: 1px; }
+#free p { margin: .3rem 0; }
+#free p:empty { display: none; }
+#free pre { margin: .5rem 0; font: inherit; font-variant-numeric: tabular-nums; }
+#free div { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+#free small { color: #d5e0e8; }
