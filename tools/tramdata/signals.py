@@ -5,7 +5,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point
 
-from .config import CITY, TO_UTM
+from .config import REGION, TO_UTM
 from .downloads import overpass
 
 TRAM_FRONT = 16.7    # from the middle to the front of the tram (TRAM_LENGTH / 2 in web/src/vehicles/tram.ts), m
@@ -13,7 +13,7 @@ TRAM_FRONT = 16.7    # from the middle to the front of the tram (TRAM_LENGTH / 2
 
 def signal_nodes():
     """Traffic lights on the map: [(x, y, tags)], cars and pedestrians."""
-    nodes = overpass(f'[out:json][timeout:60];(node({CITY})["highway"="traffic_signals"];node({CITY})["crossing"="traffic_signals"];);out;', "signals")
+    nodes = overpass(f'[out:json][timeout:60];(node({REGION})["highway"="traffic_signals"];node({REGION})["crossing"="traffic_signals"];);out;', "signals")
     xy = zip(*TO_UTM.transform([n["lon"] for n in nodes], [n["lat"] for n in nodes]))
     return [(x, y, n["tags"]) for (x, y), n in zip(xy, nodes)]
 

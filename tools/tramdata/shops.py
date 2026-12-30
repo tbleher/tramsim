@@ -7,7 +7,7 @@ from shapely.geometry import Point
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .config import ROOT, CITY, TO_UTM
+from .config import ROOT, REGION, TO_UTM
 from .geometry import polygons
 from .downloads import overpass
 
@@ -28,7 +28,7 @@ GLYPHS = ROOT / "web/src/scene/signfont.json"
 
 def shops():
     """Named shops, restaurants and the like at street level: [(point, name, kind, landmark)]."""
-    q = f"""[out:json][timeout:100][bbox:{CITY}];(nwr["name"]["shop"];nwr["name"]["craft"];
+    q = f"""[out:json][timeout:100][bbox:{REGION}];(nwr["name"]["shop"];nwr["name"]["craft"];
 nwr["name"]["amenity"~"^({'|'.join(k for k in SHOP_KINDS if k not in ('shop', 'craft'))})$"];
 nwr["name"]["tourism"~"^(hotel|hostel|guest_house|museum|gallery)$"];
 nwr["name"]["leisure"~"^(fitness_centre|sports_centre)$"];);out center tags;"""

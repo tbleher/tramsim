@@ -23,6 +23,7 @@ class Bridges:
         self.terrain = terrain
         self.decks, self.carries, self.lids, floors = [], [], {}, []
         self.tracks = unary_union([l for l, _ in osm["tram"]])
+        self._agree(buses)
         self._fill_holes([l for l, _ in osm["tram"]])
         for piece, a, b in [x for p in buses for x in self._below_bridges(p, structures)]:      # first find them all: two lanes share a bridge
             self._reshape(piece.buffer(7, cap_style="flat"), lambda x, y, old: min(old, float(np.interp(piece.project(Point(x, y)), [0, piece.length], [a, b]))))
@@ -116,6 +117,25 @@ class Bridges:
                 self._reshape(poly, lambda x, y, old: min(old, self.height(i, x, y) - .08))
         self.tree = STRtree([d[0] for d in self.decks]) if self.decks else None
         self.ease(buses)
+
+    @staticmethod
+    def _agree(buses, long=8):
+        """Lines on the same lane are in the same underpass, even if the way of one of them was found without the tags of the road.
+
+        long: metres side by side that make it the same lane; ways that cross share less. Smaller differences at the ends stay."""
+        runs = lambda some: np.split(some, np.flatnonzero(np.diff(some) > 1) + 1) if len(some) else []
+        found = [(i, LineString(p["xy"][r])) for i, p in enumerate(buses) for r in runs(np.flatnonzero(p["below"])) if len(r) * TRACK_STEP >= long]
+        tree = STRtree([l for _, l in found])
+        for i, p in enumerate(buses):
+            points = shapely.points(p["xy"])
+            for k in sorted(tree.query(LineString(p["xy"]), predicate="dwithin", distance=1.5)):
+                if found[k][0] == i:
+                    continue
+                for r in runs(np.flatnonzero(shapely.distance(found[k][1], points) < 1.5)):
+                    if (n := (~p["below"][r]).sum() * TRACK_STEP) >= long:
+                        log(f"  in the underpass of another line for {n:.0f} m, at {p['xy'][r[len(r) // 2]].round()}")
+                        p["below"] = p["below"].copy()
+                        p["below"][r] = True
 
     @staticmethod
     def _under(xy, h, structures):

@@ -157,9 +157,14 @@ def bus_path(trip, line, variant=False):
     over = [Point(p[:2]) for p, i in zip(mid, way) if i[2]]
     decks = unary_union(over).buffer(45)
     shapely.prepare(decks)
+    # not where it passes below its own bridge a little later, as at the motorway exit of X200: only near the same place along the way
+    there = s[way[:, 2] > 0] * line.length / (s[-1] + mid[-1, 4] / 2)
+    same = np.abs(np.subtract.outer(np.arange(len(xy)) * TRACK_STEP, there)).min(1) < 45 + 60 if over else np.zeros(len(xy), bool)
+    if over and (n := (shapely.contains_xy(decks, xy[:, 0], xy[:, 1]) & ~same).sum()):
+        log(f"  passes its own bridge once more for {n * TRACK_STEP:.0f} m, on the ground")
     off = [math.dist(line.interpolate(v).coords[0], p["xy"]) for v, p in zip(pos, stops)]
     log(f"  lane found, stops at most {max(off):.0f} m from it, tightest bend {1 / max(1e-6, curvature(xy, 2).max()):.1f} m")
-    return {"xy": xy, "stops": stops, "s": pos, "turn": None, "bus": True, "on": shapely.distance(unary_union(over), shapely.points(xy)) < 9 if over else np.zeros(len(xy), bool), "bridge": shapely.contains_xy(decks, xy[:, 0], xy[:, 1]),
+    return {"xy": xy, "stops": stops, "s": pos, "turn": None, "bus": True, "on": same & (shapely.distance(unary_union(over), shapely.points(xy)) < 9) if over else same, "bridge": same & shapely.contains_xy(decks, xy[:, 0], xy[:, 1]),
             "below": shapely.distance(unary_union(tunnels), shapely.points(xy)) < 12 if tunnels else np.zeros(len(xy), bool), "tunnels": tunnels}
 
 

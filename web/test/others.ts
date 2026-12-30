@@ -49,11 +49,13 @@ export const checkOthers = (part: number) => test(`other trams keep clear of our
     for (const p of platforms) for (const [x, y] of [p.ahead, ...p.beside.map(b => b[0])].filter(x => x !== undefined))
       assert.ok(!onTrack(x, y), `${where}: display on the track at ${p.name}`)
     const before = plan.trams.map(() => NaN)
+    // buses drive up to 80 km/h where their stops are more than 2 km apart
+    const most = plan.trams.map(o => { const d: LineData = files[plan.runs[o.run].line].data; return d.bus && d.stops.some((p, i) => i && p.s - d.stops[i - 1].s > 2000) ? 23 : 14.5 })
     for (let t = 0; t < r.duration; t++) {
       const s = r.at(t).s
       plan.trams.forEach((o, i) => {
         const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
-        assert.ok(!(Math.abs(q - before[i]) > 14.5), `${where}: tram ${i} jumps at ${t}`)
+        assert.ok(!(Math.abs(q - before[i]) > most[i]), `${where}: tram ${i} jumps at ${t}`)
         before[i] = q
         assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)
       })

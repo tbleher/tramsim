@@ -33,9 +33,10 @@ can be tested without a browser.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`),
-  93 bus lines (`BUS_LINES`) and 23 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
+  93 bus lines (`BUS_LINES`) and 44 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
+- The map data comes from two public Overpass servers, one question at a time with a pause (`ask()` in `downloads.py`). They block who asks for too much at once.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
-  A build must give the same files each time; compare checksums after changes for speed. It takes about 20 minutes without downloads.
+  A build must give the same files each time; compare checksums after changes for speed. It takes a bit over an hour without downloads.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - `npm run dev` takes the data straight from the disk (`freshData` in `web/vite.config.js`): Vite itself only knows the files that were there when it
   started, and answers with the start page for new ones.
@@ -116,6 +117,8 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
   them run on the lid, which also covers the ramp where a bus crosses there. Trenches of pedestrian underpasses across
   the road are filled, but not near its own tunnels or below bridges (`_under()`), where the road dips itself. Bridges that DGM1 shows as solid ground
   between two low pieces of road are taken off first (`_below_bridges()`).
+- X200 leaves the motorway over a bridge and then passes below that same bridge: a lane is only on a bridge near the place along the way where its road is one (`same` in `bus_path()`).
+  Lines that share a lane share its underpass (`_agree()`), as the way of one of them may have been found without the tags of the road.
 - DGM1 includes railway bridges above roads and old building pits: `_even_road()` levels steep humps and hollows of the bus
   lanes and lets the road dip below low bridges.
 - If the MVG shape would need more than 75 km/h between stops (line 50), the usual OSM route is taken.
@@ -127,7 +130,7 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
   `with_ends()` also asks for routes of other companies (X80 has no operator in OSM).
 - `road_marks()` adds kerbs, lane lines, stop lines and the asphalt the bus needs, only within 120 m of a bus line (ground
   kinds `kerb`, `dashes`, `marking`).
-- `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. `SWAPPED` corrects two platforms
+- `ENDS` names the ends of the whole route where building sites make a shorter course the most used one. Where most trips leave out stops between the same ends (X200), the course with all of them is the whole route. `SWAPPED` corrects two platforms
   whose places are exchanged in the MVG data. `with_ends()` adds what the MVG shape lacks at its ends, from OSM; a shape that
   turns back on itself is replaced by the OSM route, or, if none fits as a whole, only the detour by the way of any line there (N40).
 - Lines that split (`BRANCHES`): a course with ends of its own is a ride of its own, a branch (`line_29_0c.json`), with its own card on the start page. `ENDS`

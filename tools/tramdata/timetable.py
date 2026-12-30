@@ -90,6 +90,17 @@ def read_feed(path, lines, called=None):
     for t in times:
         if trips[t][1] == shape_of[trips[t][0]]:
             usual.setdefault(trips[t][0], names[t])
+    enough = lambda some: max(sum(n for s, n in collections.Counter(trips[t][3] for t in some).items() if s in day) for day in runs.values()) >= 20
+    for key, all_ in [(k, v) for k, v in usual.items() if k[0] not in BRANCHES]:       # where the trips that leave out stops are the most, the way with all stops is still the usual one (X200)
+        more = collections.defaultdict(list)
+        for t in times:
+            if trips[t][0] == key and len(names[t]) > len(all_) and (names[t][0], names[t][-1]) == (all_[0], all_[-1]) and (rest := iter(names[t])) and all(n in rest for n in all_):
+                more[tuple(names[t])].append(t)
+        more = [v for v in more.values() if enough(v)]
+        if more:
+            course = max(more, key=lambda v: (len(names[v[0]]), len(v), names[v[0]]))
+            shape_of[key], usual[key] = collections.Counter(trips[t][1] for t in course).most_common(1)[0][0], names[course[0]]
+            log(f"line {key[0]} direction {key[1]}: whole route with {', '.join(n for n in usual[key] if n not in all_)}")
     for key, all_ in usual.items():
         fewer = [t for t in times if trips[t][0] == key and len(names[t]) < len(all_) and (names[t][0], names[t][-1]) == (all_[0], all_[-1])]
         fewer = [t for t in fewer if (rest := iter(all_)) and all(n in rest for n in names[t])]
@@ -97,8 +108,7 @@ def read_feed(path, lines, called=None):
             continue
         course = collections.Counter(tuple(names[t]) for t in fewer).most_common(1)[0][0]
         fewer = [t for t in fewer if tuple(names[t]) == course]
-        service = collections.Counter(trips[t][3] for t in fewer)
-        if max(sum(service[s] for s in day) for day in runs.values()) < 20:
+        if not enough(fewer):
             continue             # single trips stay left out
         variant = key[0], key[1] + "b"
         shape_of[variant] = collections.Counter(trips[t][1] for t in fewer).most_common(1)[0][0]

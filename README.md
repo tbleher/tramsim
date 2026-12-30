@@ -11,7 +11,7 @@ OpenStreetMap, and the timetables of MVG and MVV.
 |---|---|
 | ![View from the driver's cab, with the next stops and a small map](docs/images/cab.jpg) | ![An articulated bus turns at dusk](docs/images/bus.jpg) |
 
-- All 13 day tram lines, 4 night trams, 93 city bus lines and 23 regional ones around Munich, with the departures of a typical week
+- All 13 day tram lines, 4 night trams, 93 city bus lines and 44 regional ones around Munich, with the departures of a typical week
 - Connections from stop to stop, with changes
 - Other trams and buses on their way by the timetable, departure displays, traffic lights
 - Sun, shadows and lamps by time of day and season
