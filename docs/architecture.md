@@ -102,6 +102,11 @@ The times in `line_*.json` (the trip nearest noon) are only used with `#line=`.
 - The tram is a Munich P 3.16 with p 3.17 trailer (`web/src/vehicles/ptype.ts`), modelled in code from published dimensions and
   photos. No photo, logo or coat of arms is copied; keep it that way. The body is a surface in (u, y), u running round the
   outline, with real window openings. Avoid three's `ShapeGeometry` on it: it drops points along curved parts.
+- The passenger may choose a modern tram instead (`tram` on the start page, kept in `localStorage`, `&tram=avenio` in links and error reports): the Avenio of four sections, class T 1
+  (`web/src/vehicles/avenio.ts`, lengths in `web/src/model/avenio.ts`), from the dimensions in the data sheet of Siemens and photos under free licences. Each section stands on one bogie, the origin of its frame; the last
+  one is a first one turned round. Built when first needed. The end is a surface in (t, y), `REACH` its profile seen from the side.
+  The choice changes nothing but the looks: planning, stops and traffic go on with the length of the P type (`TRAM_LENGTH`), so that a link brings back the same moment with either.
+  It is 1.7 m longer at each end, which `GAP` covers. The other trams are all of the P type.
 - Driver (`web/src/vehicles/driver.ts`): modelled in code, six invented people, dark blue uniform without any emblem; not animated.
   Hidden in our own tram in the cab view, where the camera is in the driver's place. Distant simple trams have none.
 - Indicators (`web/src/model/indicators.ts`, pure; lamps in `blinkers.ts`): tight, long bends of the path count as turns, and slight ones where a

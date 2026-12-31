@@ -13,7 +13,7 @@ export const sizeOf = (data: Sized): Size => data.mini ? 'mini' : data.solo ? 's
 export const lengthOf = (data: Sized | Size) => LENGTHS[typeof data === 'string' ? data : sizeOf(data)]
 export const SIGHT = 650            // m; the haze hides everything further away
 const TICK = 2                      // s between the moments that are compared
-const GAP = 5                       // m kept free before and behind a tram
+export const GAP = 5                       // m kept free before and behind a tram
 const WIDTH = 2.3, WIDE = 2.45       // m; tracks closer than this cannot be used by two trams at once; with a bus
 const NEAR = 300                    // m; closer than this no two trams may touch
 const SHIFTS = [0, ...Array.from({ length: 15 }, (_, i) => [10 * (i + 1), -10 * (i + 1)]).flat()]

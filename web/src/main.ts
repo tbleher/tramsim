@@ -16,6 +16,7 @@ import { dateOf, seasonOf, SEASONS, type Season } from './model/seasons.ts'
 import { Sharpness } from './model/sharpness.ts'
 import { disposeSigns, makeSigns } from './scene/signs.ts'
 import { Bus } from './vehicles/bus.ts'
+import { Avenio } from './vehicles/avenio.ts'
 import { Tram, type Vehicle } from './vehicles/tram.ts'
 import { walkTime, type Journey, type Leg } from './model/journeys.ts'
 import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
@@ -54,6 +55,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, .15, 1500)
 const tram = new Tram()
 tram.root.visible = false
 scene.add(tram.root)
+let modern = false, avenio: Avenio | undefined         // which tram the passenger wants; the modern one is built when it is first needed
 const buses: Record<string, Bus> = {}
 let vehicle: Vehicle = tram        // a bus is built for the first ride with one
 // #date=2027-06-21 takes the place of today for sun and trees; the start page offers the seasons.
@@ -204,7 +206,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
     others.start(i, trip, day, platform ? { ...platform.usual, until: ride.arrivals[stop] + DOORS } : undefined)
     boarded = performance.now()
     vehicle.root.visible = false
-    const next = data.bus ? buses[`${sizeOf(data)} ${!!data.regional}`] ??= new Bus(sizeOf(data), data.regional) : tram
+    const next = data.bus ? buses[`${sizeOf(data)} ${!!data.regional}`] ??= new Bus(sizeOf(data), data.regional) : modern ? avenio ??= new Avenio() : tram
     if (next !== vehicle) {
       vehicle = next
       scene.add(vehicle.root)
@@ -572,7 +574,7 @@ for (const n of ['pointerenter', 'pointerdown', 'focus'] as const) streetView.ad
 streetView.addEventListener('click', () => { aimStreetView(); setPaused(true) })
 
 // ---------------------------------------------------------------- error reports
-const momentNow = (): Moment => ({ ...taken!, t, view, look: [yaw, pitch, zoom], fov: camera.fov, date: date.toISOString().slice(0, 10), light: fixed || undefined })
+const momentNow = (): Moment => ({ ...taken!, t, view, look: [yaw, pitch, zoom], fov: camera.fov, date: date.toISOString().slice(0, 10), light: fixed || undefined, ...modern ? { modern } : {} })
 /** The link to what is on the screen now, with the place of the free camera. */
 const linkNow = () => toHash(momentNow()) + (free ? `&frei=${eyeToText(free, index.origin)}` : '')
 /** Everything needed to see this moment again, and what else may explain it. */
@@ -587,7 +589,7 @@ function describe(r: Ride): string {
     `Dieselbe Stelle im Spiel: ${location.origin}${location.pathname}${linkNow()}`,
     `Street View: ${streetView.href}`,
     '',
-    `Fahrt: ${i.bus ? 'Bus' : 'Tram'} ${i.line} Richtung ${r.data.headsign} (${taken!.file}), Fahrplan ${DAYS[taken!.day]}`,
+    `Fahrt: ${i.bus ? 'Bus' : modern ? 'Tram (Avenio)' : 'Tram'} ${i.line} Richtung ${r.data.headsign} (${taken!.file}), Fahrplan ${DAYS[taken!.day]}`,
     `Uhrzeit im Spiel: ${clock(r.start + t, true)}, ${t.toFixed(1)} s nach der Abfahrt`,
     `Ort: ${walk ? `zu Fuß beim Umsteigen, noch ${Math.round(walk.way.length - walked())} m (der Link führt zum Fahrzeug davor)` : platform ? `wartet an ${stops[platform.stop].name}` : `${st.turning ? 'Wendeschleife nach' : st.standing ? 'hält an' : 'vor'} ${stops[st.stop].name}, ${Math.round(st.v * 3.6)} km/h`}${waiting ? ', Umgebung lädt noch' : ''}`,
     `Fahrzeug: ${place(at.x, at.y)}, ${st.s.toFixed(1)} m ab Beginn der Strecke`,
@@ -617,6 +619,8 @@ async function revisit(m: Moment) {
   let trip: Trip | undefined
   if (i >= 0 && m.trip) try { trip = findTrip(await getTimes(index.lines[i].times), m.day, m.trip) } catch { /* the same message will do */ }
   if (i < 0 || m.trip && !trip) { $('message').textContent = 'Diese Fahrt gibt es im Fahrplan nicht mehr.'; return }
+  modern = !!m.modern                                    // for this visit only, the choice on the start page stays
+  $<HTMLSelectElement>('tram').value = modern ? 'avenio' : 'p'
   await board(i, 0, m.stand ?? 0, trip, m.day, m.stand === undefined ? undefined : 0)
   if (!ride) return
   t = Math.min(m.t, ride.duration)
@@ -706,6 +710,7 @@ let refresh: (() => void)[] = []      // the cards on show, to be called when th
 function chooseLine(name: string) {
   refresh = []
   for (const b of $('lines').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.textContent === name))
+  $('kind').classList.toggle('route', !!index.lines.find(l => l.line === name)?.bus)       // on a connection there may always be a tram
   const directions = new Map<string, number[]>()
   index.lines.forEach((l, i) => {
     const way = l.file.replace(/b+\.json$/, '.json')          // a variant belongs to its direction, a branch (c, d) has its own card
@@ -882,6 +887,13 @@ async function init() {
     air.setTime(fixed ? fixed * 3600 : today.time)      // the sky behind the start page
   }
   chooseFirst()
+  const kind = $<HTMLSelectElement>('tram')
+  try { modern = (params.get('tram') ?? localStorage.getItem('tram')) === 'avenio' } catch { /* then the classic one */ }
+  kind.value = modern ? 'avenio' : 'p'
+  kind.onchange = () => {
+    modern = kind.value === 'avenio'
+    try { localStorage.setItem('tram', kind.value) } catch { /* then not */ }
+  }
   const direct = Number(params.get('line') ?? NaN)
   const moment = fromHash(location.hash)               // the link in an error report
   if (moment) await revisit(moment)

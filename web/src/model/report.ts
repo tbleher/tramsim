@@ -14,6 +14,7 @@ export interface Moment {
   fov: number
   date: string                                          // 2027-06-21, for sun and trees
   light?: number                                        // hour, if the light does not follow the clock
+  modern?: boolean                                      // the passenger chose the modern tram
 }
 
 const round = (x: number, digits: number) => String(Number(x.toFixed(digits)))
@@ -24,6 +25,7 @@ export function toHash(m: Moment): string {
   if (m.stand !== undefined) p.stand = String(m.stand)
   Object.assign(p, { t: round(m.t, 2), view: m.view, look: m.look.map(x => round(x, 3)).join('_'), fov: round(m.fov, 1), date: m.date })
   if (m.light) p.light = String(m.light)
+  if (m.modern) p.tram = 'avenio'
   return '#' + new URLSearchParams(p)
 }
 
@@ -38,6 +40,7 @@ export function fromHash(hash: string): Moment | null {
     ...trip.length === 3 && trip.every(Number.isFinite) ? { trip: { start: trip[0], first: trip[1], last: trip[2] } } : {},
     ...Number.isFinite(stand) ? { stand } : {},
     ...Number(p.get('light')) ? { light: Number(p.get('light')) } : {},
+    ...p.get('tram') === 'avenio' ? { modern: true } : {},
   }
 }
 

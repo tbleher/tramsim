@@ -22,7 +22,8 @@ Ideas for more open data are in [ideas.md](ideas.md).
   and New Year use the times of an ordinary public holiday.
 - **Other trams are not exactly on time.** One that would touch another tram runs up to 150 s earlier or later for the
   whole ride, or is left out if nothing fits. Nobody waits at junctions.
-- **Only one type of vehicle.** All trams are the blue P 3.16 with trailer; today mostly low-floor trams run.
+- **Only two types of trams.** One's own can be the P 3.16 with trailer or the Avenio; all others are the P type, though today mostly low-floor trams run. The Avenio is
+  3.45 m longer than the planning of the traffic assumes; the usual gap between trams covers that.
 - **Distant trams are simple shapes** without line number, driver or pantograph (beyond 110 m).
 - **Drivers do not move**, and the uniform follows a general idea of it, not a reference.
 - Some side tracks have kinks.

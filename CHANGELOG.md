@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-31
 
+- A modern tram to choose on the start page: the low-floor Avenio of four sections, besides the classic P type. The other trams stay classic.
 - Numbers on the houses beside the lines: about 96,000 blue plates, from OpenStreetMap.
 - Fields, orchards, allotments, heaths, wetlands and quarries have their colours instead of bare sandy ground, in every season others: rape in blossom in spring, stubble and ploughed soil in autumn. What grows where is mostly invented.
 - 4 more regional buses, far into the country: 704 Dachau – Aichach with a branch to Altomünster, 721 Dachau – Odelzhausen – Ebersried or Stockach, 725 Dachau – Freising, and X732 Pasing – Dasing on the motorway.

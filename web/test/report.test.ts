@@ -11,6 +11,7 @@ test('the link of a report brings back the same moment', () => {
   const { trip: _, stand: __, light: ___, ...plain } = moment
   assert.deepEqual(fromHash(toHash({ ...plain, t: 0, day: 0, stand: 0 })), { ...plain, t: 0, day: 0, stand: 0 })
   assert.deepEqual(fromHash(toHash(plain)), plain)
+  assert.deepEqual(fromHash(toHash({ ...plain, modern: true })), { ...plain, modern: true })
 })
 test('other links are no reports', () => {
   for (const hash of ['', '#', '#line=10&t=600&date=2027-06-21&light=21.5', '#ride=../x&day=0&t=1&view=cab&look=0_0_1&fov=62', '#ride=line_19_0&view=cab'])
