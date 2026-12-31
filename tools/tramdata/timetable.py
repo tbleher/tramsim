@@ -3,7 +3,7 @@ import collections, csv, datetime, io, sys, zipfile
 
 import numpy as np
 
-from .config import BRANCHES, BUS_LINES, ENDS, GTFS_URL, RAW, REGIONAL_LINES, REGIONAL_URL, SWAPPED, TO_UTM, log
+from .config import BRANCHES, BUS_LINES, ENDS, GTFS_URL, RAW, REGIONAL_LINES, REGIONAL_URL, SWAPPED, TO_UTM, VARIANTS, log
 from .downloads import download
 
 
@@ -90,7 +90,7 @@ def read_feed(path, lines, called=None):
     for t in times:
         if trips[t][1] == shape_of[trips[t][0]]:
             usual.setdefault(trips[t][0], names[t])
-    enough = lambda some: max(sum(n for s, n in collections.Counter(trips[t][3] for t in some).items() if s in day) for day in runs.values()) >= 20
+    enough = lambda some, least=20: max(sum(n for s, n in collections.Counter(trips[t][3] for t in some).items() if s in day) for day in runs.values()) >= least
     for key, all_ in [(k, v) for k, v in usual.items() if k[0] not in BRANCHES]:       # where the trips that leave out stops are the most, the way with all stops is still the usual one (X200)
         more = collections.defaultdict(list)
         for t in times:
@@ -106,15 +106,16 @@ def read_feed(path, lines, called=None):
         fewer = [t for t in fewer if (rest := iter(all_)) and all(n in rest for n in names[t])]
         if not fewer:
             continue
-        course = collections.Counter(tuple(names[t]) for t in fewer).most_common(1)[0][0]
-        fewer = [t for t in fewer if tuple(names[t]) == course]
-        if not enough(fewer):
-            continue             # single trips stay left out
-        variant = key[0], key[1] + "b"
-        shape_of[variant] = collections.Counter(trips[t][1] for t in fewer).most_common(1)[0][0]
-        for t in fewer:
-            trips[t] = variant, *trips[t][1:]
-        log(f"line {key[0]} direction {key[1]}: variant without {', '.join(n for n in all_ if n not in course)}")
+        many, variant = key[0] in VARIANTS, key[1]
+        for course, _ in collections.Counter(tuple(names[t]) for t in fewer).most_common(None if many else 1):
+            own = [t for t in fewer if tuple(names[t]) == course]
+            if not enough(own, 5 if many else 20):
+                continue             # single trips stay left out
+            variant += "b"           # 0b, 0bb, ...
+            shape_of[key[0], variant] = collections.Counter(trips[t][1] for t in own).most_common(1)[0][0]
+            for t in own:
+                trips[t] = (key[0], variant), *trips[t][1:]
+            log(f"line {key[0]} direction {key[1]}: variant without {', '.join(n for n in all_ if n not in course)}")
     for line, branches in BRANCHES.items():
         for key in [k for k in usual if k[0] == line]:
             for letter, ends in zip("cdef", branches):

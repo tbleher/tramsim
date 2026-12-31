@@ -50,6 +50,25 @@ def lanes_of(t):
     return n, min(LANE, w / n), fore, n - fore
 
 
+def allowed(t, forward):
+    """Speed limit for a bus by the tags of a road, in km/h; 0 if the map does not know it."""
+    text = t.get("maxspeed:forward" if forward else "maxspeed:backward") or t.get("maxspeed") or ""
+    most = 100 if t.get("highway") == "motorway" or t.get("motorroad") == "yes" else 80
+    if text in ("none", "DE:motorway", "DE:rural") or not text and (most == 100 or "DE:rural" in (t.get("source:maxspeed"), t.get("maxspeed:type"), t.get("zone:traffic"))):
+        return most
+    return min(most, int(text)) if text.isdigit() else 0
+
+
+def fast_parts(top, at, length):
+    """Where a bus may drive faster than in town: [[from, to, km/h]], in m along its path. top: limits at the places `at`."""
+    top = top.copy()
+    for run in np.split(np.flatnonzero(top == 0), np.flatnonzero(np.diff(np.flatnonzero(top == 0)) > 1) + 1):
+        if len(run) and run[0] > 0 and run[-1] < len(top) - 1 and at[run[-1]] - at[run[0]] < 400:      # a short piece without a limit has that of its neighbours
+            top[run] = min(top[run[0] - 1], top[run[-1] + 1])
+    cuts = [0, *(np.flatnonzero(np.diff(top)) + 1).tolist(), len(top)]
+    return [[round(float(at[a])), round(float(at[b])) if b < len(top) else round(length), int(top[a])] for a, b in zip(cuts, cuts[1:]) if top[a] > 50]
+
+
 def bus_path(trip, line, variant=False):
     """Like make_path(), but in the lane of a bus. Also returns which points are on bridges, and the tunnels."""
     regional = line in REGIONAL_LINES                        # driven by many companies
@@ -106,26 +125,27 @@ def bus_path(trip, line, variant=False):
         for i, (m, pts) in enumerate(zip(parts, ends)):
             ahead = i + 1 < len(ends) and min(math.dist(pts[0], q) for q in (ends[i + 1][0], ends[i + 1][-1])) < 1
             forward = not (ahead if last is None else math.dist(pts[-1], last) < math.dist(pts[0], last))
-            legs.append((pts if forward else pts[::-1], tags.get(m["ref"], {}), forward))
+            legs.append((pts if forward else pts[::-1], tags.get(m["ref"], {}), forward, pts))
             last = legs[-1][0][-1]
         log(f"  OSM roads follow the MVG shape, mean deviation {best[0]:.2f} m")
     else:
         legs = match_roads(shape, line)
 
     # middle of the road: points every metre with the direction there, and the choice of lanes
-    mid, way, tunnels = [], [], []
-    for pts, t, forward in legs:
+    mid, way, tunnels, top = [], [], [], []
+    for pts, t, forward, road in legs:
         n, w, fore, back = lanes_of(t)
         mine, half = max(1, fore if forward else back), n * w / 2
         info = half - w / 2, half - mine * w + w / 2, t.get("bridge", "no") != "no"
         if t.get("tunnel") == "yes":
-            tunnels.append(LineString(pts))
+            tunnels.append(LineString(road))                 # as in the map, where load_osm() looks for it
         for a, b in zip(pts, pts[1:]):
             d, k = math.dist(a, b), max(1, round(math.dist(a, b)))
             for j in range(k if d > .01 else 0):
                 f = (j + .5) / k
                 mid.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, (b[0] - a[0]) / d, (b[1] - a[1]) / d, d / k))
                 way.append(info)
+                top.append(allowed(t, forward))
     mid, way = np.array(mid), np.array(way, float)
     s, n = np.cumsum(mid[:, 4]) - mid[:, 4] / 2, len(mid)
     stops = trip["stops"]
@@ -166,6 +186,7 @@ def bus_path(trip, line, variant=False):
     off = [math.dist(line.interpolate(v).coords[0], p["xy"]) for v, p in zip(pos, stops)]
     log(f"  lane found, stops at most {max(off):.0f} m from it, tightest bend {1 / max(1e-6, curvature(xy, 2).max()):.1f} m")
     return {"xy": xy, "stops": stops, "s": pos, "turn": None, "bus": True, "on": same & (shapely.distance(unary_union(over), shapely.points(xy)) < 9) if over else same, "bridge": same & shapely.contains_xy(decks, xy[:, 0], xy[:, 1]),
+            "fast": fast_parts(np.array(top), s * line.length / (s[-1] + mid[-1, 4] / 2), line.length),
             "below": shapely.distance(unary_union(tunnels), shapely.points(xy)) < 12 if tunnels else np.zeros(len(xy), bool), "tunnels": tunnels}
 
 
@@ -254,7 +275,7 @@ def match_roads(shape, line):
         else:
             legs.append(([a, b], ways[last[0]]["tags"], last[1], last))
     log(f"  no OSM route: MVG shape matched to roads, {100 * found / (len(xy) - 1):.0f} % found")
-    return [l[:3] for l in legs]
+    return [(pts, t, forward, lines[i].coords) for pts, t, forward, (i, _) in legs]
 
 
 def along(line, points, gap):

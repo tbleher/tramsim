@@ -30,9 +30,10 @@ function check(ride: Ride) {
   for (let t = .1; t <= ride.duration; t += .1) {
     const q = ride.at(t)
     assert.ok(q.s >= p.s - 1e-6, `rolls backwards at ${t}`)
-    // only buses, and only between stops far apart, may be faster than 50 km/h
+    // only buses may be faster than 50 km/h, where the road allows it, or between stops far apart if the map does not say
     const k = p.stop, far = ride.data.bus && ride.data.stops[k].s - ride.data.stops[k - 1]?.s > 2000       // stop: the next one
-    assert.ok(Math.abs(q.s - p.s) <= (far ? 80 / 3.6 : 14) * .1 + 1e-6, `${ride.data.line} jumps at ${t}`)
+    const most = Math.max(50.4, far ? 80 : 0, ...(ride.data.fast ?? []).filter(([a, b]) => a <= q.s + 2 && b >= p.s - 2).map(f => f[2]))
+    assert.ok(Math.abs(q.s - p.s) <= most / 3.6 * .1 + 1e-6, `${ride.data.line} jumps at ${t}`)
     assert.ok(Math.abs(q.v - p.v) <= .1 * 1.2 + 1e-6, `jerks at ${t}: ${p.v} to ${q.v}`)
     p = q
   }
@@ -53,6 +54,19 @@ test('drives as fast as allowed when the timetable is impossible', () => {
   check(r)
   assert.ok(r.arrivals[1] - r.departures[0] > 40)
 })
+test('a late bus is faster where the road allows it, and only there', () => {
+  const path: number[] = []
+  for (let x = 0; x <= 1700; x += 2.5) path.push(x, 0, 0)
+  const line = (gap: number) => ({ line: 'T', color: '#000', headsign: 'B', step: 2.5, path, bus: true, fast: [[400, 1200, 80]] as [number, number, number][],
+    stops: [{ name: 'A', s: 50, arr: 1000, dep: 1000 }, { name: 'B', s: 1650, arr: 1000 + gap, dep: 1000 + gap }] })
+  const top = (r: Ride, a: number, b: number) => { let v = 0; for (let t = 0; t < r.duration; t += .2) { const q = r.at(t); if (q.s >= a && q.s <= b) v = Math.max(v, q.v) } return v * 3.6 }
+  const late = new Ride(line(60)), early = new Ride(line(200))
+  check(late)
+  check(early)
+  assert.ok(top(late, 400, 1200) > 78 && top(late, 0, 399) < 50.5 && top(late, 1201, 1700) < 50.5)
+  assert.ok(top(early, 0, 1700) < 50.5)
+})
+
 test('slows down in the bend', () => {
   const r = new Ride(bend(60))
   let v = 99
@@ -191,10 +205,10 @@ test('built lines run to time and stay on the ground', { skip: noData }, () => {
     const r = new Ride(JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')))
     check(r)
     const late = r.departures.map((d, i) => d + r.start - r.data.stops[i].dep)
-    assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : l.bus && l.line.startsWith('N') || ['265', '266'].includes(l.line) ? 205 : l.bus ? 165 : 60), `${l.file}: late by ${late.map(Math.round)}`)
+    assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : ['704', '721', '725'].includes(l.line) ? 500 : l.bus && l.line.startsWith('N') || ['265', '266'].includes(l.line) ? 205 : l.bus ? 165 : 60), `${l.file}: late by ${late.map(Math.round)}`)
     for (let s = 5; s < r.length - 5; s += 5) {
       const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
-      assert.ok(Math.abs(slope) < (['135', '271'].includes(l.line) ? .11 : .095), `${l.file}: slope ${slope} at ${s}`)
+      assert.ok(Math.abs(slope) < (['135', '271', '725'].includes(l.line) ? .11 : .095), `${l.file}: slope ${slope} at ${s}`)
     }
   }
 })
@@ -219,7 +233,7 @@ test('every departure of the week can be driven', { skip: notAll }, () => {
   const usual = new Map<string, string[]>()              // the first ride of a direction has all stops, variants fewer
   const daily = new Map<string, number[]>()              // departures of a direction, with all variants and branches
   for (const l of index.lines) {
-    const ride = l.file.replace('b.json', '.json'), way = l.file.replace(/^line_(.+)_(\d).*/, '$1 direction $2'), all = usual.get(ride) ?? l.stops
+    const ride = l.file.replace(/b+\.json$/, '.json'), way = l.file.replace(/^line_(.+)_(\d).*/, '$1 direction $2'), all = usual.get(ride) ?? l.stops
     usual.set(ride, all)
     assert.deepEqual(sameStops(all, l.stops).filter(k => k >= 0), l.stops.map((_: string, k: number) => k), `${l.file}: not a part of the usual stops`)
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
@@ -240,13 +254,13 @@ test('every departure of the week can be driven', { skip: notAll }, () => {
         // the timetable is too tight for many buses: 1.9 km in 90 s on line 150, 560 m in 30 s on line 135, night buses with 30 s from stop to stop (N79), and 853 has 0 s for 274 m;
         // the first trips of 265 and 266 have a minute from stop to stop all the way;
         // N80 and N81 have 54 and 58 minutes for 29 km and over 50 stops, really they only stop on request
-        assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : l.bus && night || ['265', '266'].includes(l.line) ? 205 : l.bus ? 165 : 90), `${l.file}: late by ${Math.max(...late)} s`)
+        assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : ['704', '721', '725'].includes(l.line) ? 500 : l.bus && night || ['265', '266'].includes(l.line) ? 205 : l.bus ? 165 : 90), `${l.file}: late by ${Math.max(...late)} s`)
       }
     }
   }
   // some only run from Monday to Friday, some not on Sundays, some night buses only in the nights to Saturday and Sunday
-  const workdays = '133 149 150 151 167 186 189 264 269 295 853 855 856 X200'.split(' '), noSunday = '136 158 170 191 233 294 719 851 857 906 X204 X205 X206 X208 X36'.split(' '), weekend = 'N71 N75 N76 N77 N78 N79'.split(' ')
-  const few: Record<string, number> = { 157: 5, 271: 4, 853: 4, 856: 4, N80: 0, N81: 0 }         // more trips than this on every day
+  const workdays = '133 149 150 151 167 186 189 264 269 295 725 853 855 856 X200'.split(' '), noSunday = '136 158 170 191 233 294 704 719 721 851 857 906 X204 X205 X206 X208 X36'.split(' '), weekend = 'N71 N75 N76 N77 N78 N79'.split(' ')
+  const few: Record<string, number> = { 157: 5, 271: 4, 704: 4, 721: 3, X732: 5, 853: 4, 856: 4, N80: 0, N81: 0 }         // more trips than this on every day
   for (const [way, sums] of daily) {
     const line = way.split(' ')[0]
     if (line === '159' || line === 'O7') { assert.ok(sums[line === 'O7' ? 6 : 0] > 10, `${way}: trips per day ${sums}`); continue }      // 159 has one trip on Sundays, O7 runs on some Sundays

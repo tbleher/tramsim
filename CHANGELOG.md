@@ -4,7 +4,10 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2026-12-31
 
-- The data build needs half the memory (at most 4.8 GB for all lines instead of about 9) and no longer slows down for lack of it. Its result is the same.
+- 4 more regional buses, far into the country: 704 Dachau – Aichach with a branch to Altomünster, 721 Dachau – Odelzhausen – Ebersried or Stockach, 725 Dachau – Freising, and X732 Pasing – Dasing on the motorway.
+- X204 no longer climbs a hump of up to 6 m in Giesing where the road goes through a tunnel.
+- Late buses drive as fast as the road allows, up to 80 km/h, 100 on motorways.
+- The data build needs half the memory (at most 4.8 GB for the 162 lines before these four instead of about 9; 6.4 GB with them, as the area is larger) and no longer slows down for lack of it. Its result is the same.
 
 ## 2026-12-30
 

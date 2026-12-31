@@ -33,10 +33,10 @@ can be tested without a browser.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`),
-  93 bus lines (`BUS_LINES`) and 52 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
+  93 bus lines (`BUS_LINES`) and 56 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
 - The map data comes from two public Overpass servers, one question at a time with a pause (`ask()` in `downloads.py`). They block who asks for too much at once.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
-  A build must give the same files each time; compare checksums after changes for speed. It takes a bit over an hour without downloads.
+  A build must give the same files each time; compare checksums after changes for speed. It takes about an hour and a half without downloads.
 - Memory: the build covers a whole region, so nothing with an entry per building, tree or terrain point may be a Python list. The terrain is kept in blocks, only where there are lines, and
   copies share them (`Grid` in `terrain.py`); the buildings wait on disk for their chunk (`Store` in `buildings.py`); the trees are arrays; the map is read in a process of its own (`load_osm()`), which gives
   back what reading it took. When memory runs out the computer swaps, and the build takes twice as long.
@@ -77,8 +77,10 @@ blocks (function code 53001).
 
 ## Rides and timetable
 
-- The tram's position is a pure function of time (`web/src/model/ride.ts`), planned from the timetable. Top speed is 50 km/h; buses go up to 80 between stops more than
-  2 km apart where they would be late otherwise (`V_COUNTRY`), as on the country road of X850.
+- The tram's position is a pure function of time (`web/src/model/ride.ts`), planned from the timetable. Top speed is 50 km/h. A bus that would be late goes
+  as fast as the road allows (`fast` in `line_*.json`: speed limits of OSM, at most 80 km/h, 100 on motorways; `allowed()` in `lanes.py`), as 704 or X732 between the villages. Where the map has no limits it may go 80
+  between stops more than 2 km apart (`V_COUNTRY`). On fast roads bends are judged over 20 m instead of 8 (`WIDE`), because small kinks of the map would slow the bus down everywhere, and buses with
+  such roads stop for 8 instead of 12 s when more than two minutes late.
 
 Departures: `times_*.json` per ride holds all trips for Monday to Sunday and "Feiertag" (`timetable()`; read by
 `web/src/model/timetable.ts`), loaded when the line is chosen. Each line uses its own typical week (`typical_days()`): the
@@ -88,7 +90,7 @@ and its length says where it ends; diversions are left out. Trips that leave the
 line 160) have their real destination in `beyond` and vanish where they leave it. Everywhere except in `Ride` and `main.ts`
 after boarding, stops are counted along the whole route; `withTrip()` cuts the stops down to those of the trip. If at least 20 trips a day between the same ends leave
 out some stops, they are a ride of their own, a variant (`line_50_0b.json`): line 50 skips Feringastraße Ost and its detour on
-Sundays and holidays. Variants come last in `index.json`; the start page shows one card per direction for all of them (`rideCard()`). Times after midnight belong to the day
+Sundays and holidays. Lines in `VARIANTS` have one for each such course with 5 trips a day (`line_X732_0bb.json`: X732 has a course for weekdays, one for weekends and an express). Variants come last in `index.json`; the start page shows one card per direction for all of them (`rideCard()`). Times after midnight belong to the day
 before and count beyond 24 h. MVG files trips of the small hours under the new day (all of N17 to N27, some of line 29);
 `load_gtfs()` moves them to the evening before. The page changes the day at 4:30 (`DAWN`), between the last night trams
 and the first day trams. These overlap, so other trams and displays use `tripsAround()`: the day, the night before and
@@ -116,7 +118,7 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
 - Where no OSM route has the length and course of the MVG shape, `match_roads()` takes the shape itself (it lies on OSM's
   roads) and the tags of the road below it.
 - Road bridges carry the bus (`Bridges.road()`). `_bus_decks()` builds one deck from ramp to ramp where there was none
-  (above the tram) or several uneven ones. Its tunnels are opened up like those of the trams (`dug`); trams and buses above
+  (above the tram) or several uneven ones. Its tunnels are opened up like those of the trams (`dug`: found by the way of the map itself, not by the shape of the timetable, which lies beside it); trams and buses above
   them run on the lid, which also covers the ramp where a bus crosses there. Trenches of pedestrian underpasses across
   the road are filled, but not near its own tunnels or below bridges (`_under()`), where the road dips itself. Bridges that DGM1 shows as solid ground
   between two low pieces of road are taken off first (`_below_bridges()`).

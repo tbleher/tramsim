@@ -49,13 +49,16 @@ export const checkOthers = (part: number) => test(`other trams keep clear of our
     for (const p of platforms) for (const [x, y] of [p.ahead, ...p.beside.map(b => b[0])].filter(x => x !== undefined))
       assert.ok(!onTrack(x, y), `${where}: display on the track at ${p.name}`)
     const before = plan.trams.map(() => NaN)
-    // buses drive up to 80 km/h where their stops are more than 2 km apart
-    const most = plan.trams.map(o => { const d: LineData = files[plan.runs[o.run].line].data; return d.bus && d.stops.some((p, i) => i && p.s - d.stops[i - 1].s > 2000) ? 23 : 14.5 })
+    // m/s between two places of a ride: buses may be faster than 50 km/h where the road allows it, or up to 80 between stops far apart if the map does not say
+    const most = (d: LineData, from: number, to: number) => {
+      const far = d.bus && d.stops.some((p, i) => i && p.s - d.stops[i - 1].s > 2000 && p.s > from && d.stops[i - 1].s < to)
+      return Math.max(50, far ? 80 : 0, ...(d.fast ?? []).filter(([a, b]) => a <= to + 2 && b >= from - 2).map(f => f[2])) / 3.6 + .6
+    }
     for (let t = 0; t < r.duration; t++) {
       const s = r.at(t).s
       plan.trams.forEach((o, i) => {
         const run = plan.runs[o.run], q = whereabouts(run, o.start, r.start + t, o.since)
-        assert.ok(!(Math.abs(q - before[i]) > most[i]), `${where}: tram ${i} jumps at ${t}`)
+        assert.ok(!(Math.abs(q - before[i]) > 14.4 && Math.abs(q - before[i]) > most(files[run.line].data, before[i], q)), `${where}: ${files[run.line].data.line} (${i}) jumps at ${t}`)
         before[i] = q
         assert.ok(Number.isNaN(q) || !touching(rails[run.line], q, rails[mine], s), `${where}: tram ${i} touches ours at ${t} s`)
       })

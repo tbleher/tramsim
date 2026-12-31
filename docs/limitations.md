@@ -32,10 +32,11 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **The lane is a guess** from the number of lanes: bus lanes, turning lanes and bays at stops are not used. The bus can stand
   on a lane where it really has a bay.
 - **Four of the 97 bus lines are missing**: E162, E183, E185 and E220 are left out for now: they have only a few trips each.
-- **Only 52 regional buses are built**, those with at least about half of their way in the city that the other lines had already. About 40 others only touch it. Of those that
+- **Only 56 regional buses are built**: those with at least about half of their way in the city that the other lines had already, and 704, 721, 725 and X732, which go far beyond it. About 35 others only touch it, among them
+  706, where nearly every one of the 14 trips a day has another course. Of those that
   would fit, 702 and the lines with a V or W at the end (such as 211V and 270V) are left out, school buses with few trips, and 8500, which only runs on request. The colours of these buses are invented, and their length follows the same rule as for the city buses.
 - **Some regional buses go further in reality**: 271 to Ascholding and Dietramszell (here only to Großdingharting), a few trips of 962 to the school in Gauting. The four trips a day of 906 that go by way of
-  Gauting, and the four that begin or end there, are left out.
+  Gauting, and the four that begin or end there, are left out. So are the school trips of 704 and 721 with courses of their own.
 - **Line O7 (Giesing to the MVG Museum) runs every Sunday here**, really only on the second and fourth Sunday
   of a month. OSM names a club for old buses as one of its operators, so other buses may run there.
 - **Each line has one length of bus**: 18 m where buses come every 10 minutes at busy times, 12 m where they come every 20 minutes
@@ -45,6 +46,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
 - **Buses appear at the first stop and vanish at the last**, on every trip: unlike the trams they never turn round.
 - **Some buses run up to two and a half minutes late, night buses up to three**, because their timetable is too tight: night buses and lines 135, 164, 181, 188 and 189,
   and a little on others. N80 and N81 get about ten minutes late: here they stop at all of their more than 50 stops, really only on request.
+  For the same reason 704, 721 and 725 get five to eight minutes late on their way through the country.
 - **Indicators go by the shape of the way**, because the data does not say where roads meet: a very tight bend of a road counts as a turn, and a
   slight turn without a traffic light is not signalled. Vehicles more than 110 m away show none.
 - **Some turns are tighter than a real bus can drive**: at Odeonsplatz (lines 100 and 153), and at a few corners of lines 136, 151, 160, 162, 163, 164, 167, 211, 212, 220, 233, 258, 260, 265, 268, 269, 719, 726, 851, 853, 856, 858, 967, X201, X850, N41 and N272, some of them where the bus turns round on the spot.

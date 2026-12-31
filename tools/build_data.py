@@ -158,7 +158,7 @@ def write_line(folder, ride, signals, lamps, heights, ox, oy):
     body = {**{k: v for k, v in info.items() if k != "at"}, "step": TRACK_STEP,
             "path": [round(float(v), 2) for (x, y), h in zip(p["xy"], z) for v in (x - ox, y - oy, h)],
             "stops": [{"name": s["name"], "s": round(q, 1), "arr": s["arr"], "dep": s["dep"]} for s, q in zip(p["stops"], p["s"])],
-            **({"turn": round(p["turn"], 1)} if p.get("turn") else {}),
+            **({"turn": round(p["turn"], 1)} if p.get("turn") else {}), **({"fast": p["fast"]} if p.get("fast") else {}),
             "lights": [{**l, "at": local(l["at"]), "cars": [local(c) for c in l["cars"]]} for l in signals],
             "lamps": lamps_beside(lamps, np.column_stack([p["xy"] - (ox, oy), z]))}
     plan = f"times_{line}_{d}.json"

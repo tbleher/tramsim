@@ -10,7 +10,7 @@
 | `times_<line>_<direction>.json` | All departures of a week and a public holiday | `model/timetable.ts` (`Timetable`) |
 | `c_<cx>_<cy>.bin` | One square of the city | `model/format.ts` (`parseChunk`) |
 
-A direction such as `0b` is a variant: the same ends, but some stops are left out.
+A direction such as `0b` is a variant: the same ends, but some stops are left out; `0bb` is a second one.
 
 ## index.json
 
@@ -29,7 +29,7 @@ A direction such as `0b` is a variant: the same ends, but some stops are left ou
 ## line_*.json
 
 `path` is a list of x, y, z, x, y, z, ... with a point about every `step` metres. `stops` have `name`, `s` (metres along the path, for the middle of the
-vehicle), `arr` and `dep` (seconds after midnight). `turn` is the end of the turning loop, if there is one. `lights` are the crossings with traffic lights:
+vehicle), `arr` and `dep` (seconds after midnight). `turn` is the end of the turning loop, if there is one. `fast` says where a bus may go faster than 50 km/h: from, to (m along the path), km/h. `lights` are the crossings with traffic lights:
 where the vehicle would have to wait (`s`), where the crossing is clear (`end`), which way it goes (`turn`), and where the posts stand (`at`, `cars`).
 `lamps` are the mapped street lamps that light the way: `s`, x, y and height of the light, one after the other, sorted by `s`.
 
