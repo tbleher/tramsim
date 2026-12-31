@@ -12,6 +12,8 @@ export interface Index {
 /** Post with name plates; metres from the corner and the base of the chunk, street direction in degrees from east. */
 /** Name board on a facade; z is its lower edge, facing the direction it looks to, in degrees from east. */
 export type ShopSign = [x: number, y: number, z: number, facing: number, width: number, name: string, kind: number]
+/** Plate with the number of a house: its middle, and the direction it looks to in degrees from east. */
+export type HouseNumber = [x: number, y: number, z: number, facing: number, number: string]
 export type StreetSign = [x: number, y: number, z: number, plates: [name: string, angle: number][]]
 /** Memorial, work of art or fountain: kind, direction of its front in degrees from east, length along the front, depth and height in m, and what the board says. */
 export type Landmark = [x: number, y: number, z: number, kind: number, facing: number, length: number, width: number, height: number, title: string, more: string, text: string]
@@ -21,6 +23,7 @@ export interface ChunkHead {
   ground: [kind: number, width: number, ...rings: number[][]][]
   signs?: StreetSign[]
   shops?: ShopSign[]
+  numbers?: HouseNumber[]
   landmarks?: Landmark[]
   barriers?: number[]       // number of points, kind, height and thickness in cm of each hedge, fence and wall
   sections: Record<string, [offset: number, bytes: number]>

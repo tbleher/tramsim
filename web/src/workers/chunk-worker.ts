@@ -1,14 +1,14 @@
 // Downloads a chunk and turns it into ready-to-draw arrays, away from the main thread.
 import { thingsInTheWay } from '../model/waiting.ts'
 import { facades } from '../model/facades.ts'
-import { parseChunk, unpack, type ChunkHead, type Landmark, type ShopSign, type StreetSign } from '../model/format.ts'
+import { parseChunk, unpack, type ChunkHead, type HouseNumber, type Landmark, type ShopSign, type StreetSign } from '../model/format.ts'
 import { barriers, type Barriers } from '../model/barriers.ts'
 import { COSTS, FENCE, WALL } from '../model/walk.ts'
 import { GREENS, type Season } from '../model/seasons.ts'
 
 export interface Mesh { pos: Float32Array; normal?: Float32Array; uv?: Float32Array; color?: Uint8Array; index?: Uint32Array; rooms?: Int16Array }
 export interface ChunkData {
-  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; fences?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]; landmarks?: Landmark[]
+  base: number; terrain: Mesh; buildings?: Mesh; deck?: Mesh; parapet?: Mesh; rails?: Mesh; wires?: Float32Array; trees?: Float32Array; things?: Float32Array; barriers?: Barriers; fences?: Float32Array; signs?: StreetSign[]; shops?: ShopSign[]; numbers?: HouseNumber[]; landmarks?: Landmark[]
 }
 export type Request = { op: 'load'; key: string; url: string; size: number; grid: number; q: number; kinds: string[]; colours: string[]; season: Season }
   | { op: 'paint'; key: string; px: number; season: Season } | { op: 'map'; key: string; px: number } | { op: 'walk'; key: string } | { op: 'drop'; key: string }
@@ -279,7 +279,7 @@ async function load(m: Extract<Request, { op: 'load' }>): Promise<ChunkData> {
     parapet: has('dedge') ? parapet(m.q, c.i16('dedge')) : undefined,
     ...(has('rail') ? rails(m.q, c.i16('rail'), c.head.runs) : {}),
     barriers: c.head.barriers && barriers(c.i16('barriers'), c.head.barriers, m.q, m.season),
-    trees: t, things, fences: grounds.get(m.key)!.fences?.slice(), signs: c.head.signs, shops: c.head.shops, landmarks: c.head.landmarks,
+    trees: t, things, fences: grounds.get(m.key)!.fences?.slice(), signs: c.head.signs, shops: c.head.shops, numbers: c.head.numbers, landmarks: c.head.landmarks,
   }
 }
 

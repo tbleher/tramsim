@@ -258,6 +258,17 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 - Marked crossings (`crossing_marks()`) are painted on the ground: zebra stripes (`marking`) and dashed fords (`ford`), only where OSM says that they are marked.
 - Keep long lines out of `simplify()` on the union of all ways: it takes minutes. `pieces()` cuts lines up, which makes distances to them fast.
 
+## House numbers
+
+`tools/tramdata/housenumbers.py` hangs them, `web/src/scene/housenumbers.ts` draws them (`numbers` in the chunk header). Derived from ridesim, which has the addresses from the building files of
+Baden-Württemberg; those of Bavaria have none, so they are the `addr:housenumber` of OSM, asked for in 22 strips of the box of the fields.
+
+- Within 90 m of a line. Each address counts once: entrances and plain address points first, then buildings, then shops and offices, whose place is anywhere in the house. 99 % find a wall.
+- The plate hangs on the free wall that is seen best from the street of the address, between two windows (`EACH` as in `facades.ts`). In a house with several numbers, and for entrances, it is
+  the gap nearest to the place in the map. Garages get none.
+- The height above the ground is only worked out when the chunk is written (`hang()`), from the terrain in it.
+- One picture and one mesh per chunk, only within 90 m; they fade out from 55 to 75 m, or they would flicker. They add 0.5 % to the data.
+
 ## Fields
 
 `tools/tramdata/fields.py` gives areas of ground to `load_osm()`; the page only paints them (`GROUND` and `MAP` in `chunk-worker.ts`, `GREENS` in `seasons.ts`, `COSTS` in `walk.ts`).

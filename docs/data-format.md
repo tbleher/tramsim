@@ -68,6 +68,7 @@ More fields of the JSON:
 | `ground` | Shapes to paint: `[kind, width, points, ...]`, points as x, y, ... in decimetres from the **north-west** corner, y to the south. With a width it is a line, with 0 an area, whose further lists are holes |
 | `signs` | Street name signs: `[x, y, z, [[name, direction], ...]]`, in metres from the corner of the chunk and `base`; directions in degrees from east |
 | `shops` | Name boards: `[x, y, z, facing, width, name, kind]` |
+| `numbers` | Numbers on the houses: `[x, y, z, facing, number]`, for the middle of the plate |
 | `landmarks` | Memorials, works of art, fountains: `[x, y, z, kind, facing, length, width, height, title, second line, text]`, sizes in metres, see `tools/tramdata/landmarks.py` |
 
 The format is written by `tools/tramdata/chunks.py` and read by `web/src/model/format.ts`. Change both together, and build the data again.

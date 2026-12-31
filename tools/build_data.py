@@ -35,6 +35,7 @@ from tramdata.timetable import load_gtfs, timetable
 from tramdata.track import curved_tracks, make_path
 from tramdata.loops import add_loops
 from tramdata.terrain import Terrain
+from tramdata.housenumbers import by_chunk as plates_by_chunk, hang, house_numbers
 from tramdata.osm import KINDS, load_osm
 from tramdata.lanes import BUS_FRONT, MINI_FRONT, SOLO_FRONT, bus_lane, road_marks, widened
 from tramdata.bridges import Bridges
@@ -357,6 +358,10 @@ def main():
             n += 1
     log(f"{n} shop names of {len(places)} places near the lines, at most {max(map(len, boards.values()), default=0)} in a chunk")
 
+    plates, n = house_numbers(files, osm["named"], ways)
+    log(f"{len(plates)} numbers on houses, of {n} addresses near the lines")
+    plates = plates_by_chunk(plates, ox, oy)
+
     # write
     new = OUT.with_name("data.new")        # swapped in at the end, so a failed run changes nothing
     shutil.rmtree(new, ignore_errors=True)
@@ -399,6 +404,8 @@ def main():
             head["signs"] = [[round(x, 2), round(y, 2), round(z - base, 2), plates] for x, y, z, plates in s]
         if s := boards.get((cx, cy)):
             head["shops"] = [[round(x, 2), round(y, 2), round(z - base, 2), a, round(w, 2), name, kind] for x, y, z, a, w, name, kind in s]
+        if (s := plates.get((cx, cy))) and (s := hang(s, cm, base, GRID)):
+            head["numbers"] = s
         if s := stones.get((cx, cy)):
             head["landmarks"] = [[round(x, 2), round(y, 2), round(z - base, 2), kind, round(to), *(round(v, 2) for v in size_), *said] for x, y, z, kind, to, *size_, title, more, text in s for said in [(title, more, text)]]
         size = write_chunk(new / f"c_{cx}_{cy}.bin", head, sec)

@@ -514,7 +514,7 @@ test('planning with only the lines near the ride changes nothing', { skip: notAl
     assert.deepEqual(fewer, signs, index.lines[mine].file)
   }
 })
-test('street name signs and shop names stand clear of the tram', { skip: notAll }, () => {
+test('street name signs, shop names and house numbers stand clear of the tram', { skip: notAll }, () => {
   const index = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8')), glyphs = JSON.parse(readFileSync(new URL('../src/scene/signfont.json', import.meta.url), 'utf8')).glyphs
   const cells = new Map<string, number[]>()           // path points in 10 m cells
   for (const l of index.lines) {
@@ -524,7 +524,7 @@ test('street name signs and shop names stand clear of the tram', { skip: notAll 
       cells.set(key, [...cells.get(key) ?? [], p[i], p[i + 1]])
     }
   }
-  let n = 0, boards = 0
+  let n = 0, boards = 0, plates = 0
   for (const [cx, cy] of index.chunks) {
     const b = gunzipSync(readFileSync(new URL(`c_${cx}_${cy}.bin`, dir)))
     const { head } = parseChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)
@@ -534,6 +534,13 @@ test('street name signs and shop names stand clear of the tram', { skip: notAll 
       assert.ok(width > .5 && width <= 10 && [...name].every(ch => ch in glyphs), name)
       const p = cells.get(`${Math.floor(x / 10)}_${Math.floor(y / 10)}`) ?? []
       for (let k = 0; k < p.length; k += 2) assert.ok(Math.hypot(p[k] - x, p[k + 1] - y) > 1.7, `${name} is on the track`)
+    }
+    for (const [sx, sy, sz, , number] of head.numbers ?? []) {
+      const x = cx * index.chunk + sx, y = cy * index.chunk + sy
+      plates++
+      assert.ok(/\d/.test(number) && number.length <= 7 && [...number].every(ch => ch in glyphs) && sz > 1, `number ${number}`)
+      const p = cells.get(`${Math.floor(x / 10)}_${Math.floor(y / 10)}`) ?? []
+      for (let k = 0; k < p.length; k += 2) assert.ok(Math.hypot(p[k] - x, p[k + 1] - y) > 1.5, `number ${number} is on the track`)
     }
     for (const [sx, sy, , plates] of head.signs ?? []) {
       const x = cx * index.chunk + sx, y = cy * index.chunk + sy
@@ -547,6 +554,7 @@ test('street name signs and shop names stand clear of the tram', { skip: notAll 
   }
   assert.ok(n > 100, `only ${n} signs`)
   assert.ok(boards > 1000, `only ${boards} shop names`)
+  assert.ok(plates > 50000, `only ${plates} house numbers`)
 })
 /** Does the segment pass through the triangle? (Möller-Trumbore) */
 function crosses(s: ArrayLike<any>, A: number[], B: number[], C: number[]): boolean {

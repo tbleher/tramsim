@@ -7,8 +7,9 @@ import { withWindows } from './atmosphere.ts'
 import { COSTS, type Ground, type Spot } from '../model/walk.ts'
 import { barrierMeshes } from './barriers.ts'
 import { disposeFurniture, furniture } from './furniture.ts'
-import type { Index, Landmark, ShopSign, StreetSign } from '../model/format.ts'
+import type { HouseNumber, Index, Landmark, ShopSign, StreetSign } from '../model/format.ts'
 import { treeLook, type Season } from '../model/seasons.ts'
+import { HouseNumbers } from './housenumbers.ts'
 import { Landmarks } from './landmarks.ts'
 import { ShopSigns } from './shopsigns.ts'
 import { StreetSigns } from './streetsigns.ts'
@@ -19,6 +20,7 @@ export const AHEAD = 900              // the way ahead is fetched earlier,
 const BESIDE = 420                    // this far to each side
 const PARALLEL = 6
 const SIGNS_ON = 160, SIGNS_OFF = 220 // street name signs exist only this near; further away nobody can read them
+const PLATES_ON = 90, PLATES_OFF = 130 // numbers on the houses, which fade out at 75 m
 const SMALL_ON = 200, SMALL_OFF = 260 // benches, bicycles and the like
 const MARKS_ON = 320, MARKS_OFF = 380 // memorials and fountains
 const MAP_ON = 600, MAP_PX = 256     // pictures for the small map: how near, m, and their size
@@ -29,6 +31,7 @@ interface Chunk {
   group?: THREE.Group; ground?: THREE.MeshLambertMaterial; px: number; asked: number
   names?: StreetSign[]; signs?: StreetSigns
   shops?: ShopSign[]; boards?: ShopSigns
+  numbers?: HouseNumber[]; plates?: HouseNumbers
   landmarks?: Landmark[]; marks?: Landmarks
   things?: Float32Array; fences?: Float32Array; small?: THREE.Group
   map?: ImageBitmap; mapAsked?: boolean
@@ -168,6 +171,8 @@ export class World {
       else if (c.signs && d > SIGNS_OFF) this.removeSigns(c)
       if (c.shops && !c.boards && d < SIGNS_ON) c.group!.add((c.boards = new ShopSigns(c.shops, this.maxAnisotropy)).mesh)
       else if (c.boards && d > SIGNS_OFF) { c.boards.dispose(); c.boards = undefined }
+      if (c.numbers && !c.plates && d < PLATES_ON) c.group!.add((c.plates = new HouseNumbers(c.numbers, this.maxAnisotropy)).mesh)
+      else if (c.plates && d > PLATES_OFF) { c.plates.dispose(); c.plates = undefined }
       if (c.landmarks && !c.marks && d < MARKS_ON) c.group!.add((c.marks = new Landmarks(c.landmarks, this.season, this.maxAnisotropy)).root)
       else if (c.marks && d > MARKS_OFF) { c.marks.dispose(); c.marks = undefined }
       if (c.things && !c.small && d < SMALL_ON) c.group!.add(c.small = furniture(c.things, true))
@@ -309,6 +314,7 @@ export class World {
     c.fences = d.fences
     c.names = d.signs
     c.shops = d.shops
+    c.numbers = d.numbers
     c.landmarks = d.landmarks
     this.root.add(g)
   }
@@ -326,6 +332,7 @@ export class World {
     if (!c.group) return
     this.removeSigns(c)
     c.boards?.dispose()
+    c.plates?.dispose()
     c.marks?.dispose()
     this.root.remove(c.group)
     c.group.traverse(o => {
