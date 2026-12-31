@@ -2,6 +2,10 @@
 
 The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
 
+## 2027-01-01
+
+- The modern tram: no more line through the destination on its sides, and in bends one no longer looks into it above the bellows.
+
 ## 2026-12-31
 
 - A modern tram to choose on the start page: the low-floor Avenio of four sections, besides the classic P type. The other trams stay classic.

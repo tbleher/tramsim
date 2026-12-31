@@ -140,10 +140,15 @@ function hull(from: number, joints: number[], skin: Kit, room: Kit, lamps: Kit) 
   room.box(C.floor, 2 * W - .1, .04, l, 0, FLOOR - .02, z)
   room.box(C.ceiling, 1.5, .02, l, 0, CEILING, z)
   for (const s of [-1, 1]) {
-    room.box(C.ceiling, .46, .02, l, s * .93, CEILING + .06, z, 0, 0)
+    room.box(C.ceiling, .4, .02, l, s * .9, CEILING + .06, z)              // must end before the side wall
     lamps.box(C.lamp, .1, .02, l - .5, s * .72, CEILING - .015, z)
   }
   for (const at of joints) {
+    // the end of the body, closed up to the roof: in a bend one looks at it past the bellows
+    const rim = [SKIRT + .06, ...ROOF].map(y => [W - .004 - read(LEAN, y), Math.min(y, 3.335)])
+    const wall = new THREE.Shape([...rim, ...rim.map(([x, y]) => [-x, y]).reverse()].map(([x, y]) => new THREE.Vector2(x, y)))
+    wall.holes.push(hole(-.86, .86, FLOOR, 2.3, .16))
+    skin.add(new THREE.ExtrudeGeometry(wall, { depth: .016, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, at > 0 ? at - .01 : at - .006), C.dark)
     const s = rect(-W + .02, W - .02, .3, 3.0)
     s.holes.push(hole(-.86, .86, FLOOR, 2.3, .16))
     room.add(new THREE.ExtrudeGeometry(s, { depth: .05, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, at - (at > 0 ? .06 : -.01)), C.portal)
