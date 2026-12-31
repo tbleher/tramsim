@@ -194,7 +194,7 @@ test('built lines run to time and stay on the ground', { skip: noData }, () => {
     assert.ok(Math.max(...late) < (['N80', 'N81'].includes(l.line) ? 660 : l.bus && l.line.startsWith('N') || ['265', '266'].includes(l.line) ? 205 : l.bus ? 165 : 60), `${l.file}: late by ${late.map(Math.round)}`)
     for (let s = 5; s < r.length - 5; s += 5) {
       const slope = (r.point(s + 5).z - r.point(s - 5).z) / 10
-      assert.ok(Math.abs(slope) < .095, `${l.file}: slope ${slope} at ${s}`)
+      assert.ok(Math.abs(slope) < (['135', '271'].includes(l.line) ? .11 : .095), `${l.file}: slope ${slope} at ${s}`)
     }
   }
 })
@@ -245,8 +245,8 @@ test('every departure of the week can be driven', { skip: notAll }, () => {
     }
   }
   // some only run from Monday to Friday, some not on Sundays, some night buses only in the nights to Saturday and Sunday
-  const workdays = '133 149 150 151 167 186 189 264 269 295 853 855 856 X200'.split(' '), noSunday = '136 158 170 191 233 294 719 851 857 X204 X208 X36'.split(' '), weekend = 'N71 N75 N76 N77 N78 N79'.split(' ')
-  const few: Record<string, number> = { 157: 5, 853: 4, 856: 4, N80: 0, N81: 0 }         // more trips than this on every day
+  const workdays = '133 149 150 151 167 186 189 264 269 295 853 855 856 X200'.split(' '), noSunday = '136 158 170 191 233 294 719 851 857 906 X204 X205 X206 X208 X36'.split(' '), weekend = 'N71 N75 N76 N77 N78 N79'.split(' ')
+  const few: Record<string, number> = { 157: 5, 271: 4, 853: 4, 856: 4, N80: 0, N81: 0 }         // more trips than this on every day
   for (const [way, sums] of daily) {
     const line = way.split(' ')[0]
     if (line === '159' || line === 'O7') { assert.ok(sums[line === 'O7' ? 6 : 0] > 10, `${way}: trips per day ${sums}`); continue }      // 159 has one trip on Sundays, O7 runs on some Sundays
@@ -458,7 +458,7 @@ test('traffic lights always let the tram pass and never jump', { skip: noData },
   for (const l of index.lines) for (const early of [false, true]) {
     const data = JSON.parse(readFileSync(new URL(l.file, dir), 'utf8')), table = JSON.parse(readFileSync(new URL(l.times, dir), 'utf8'))
     const r = new Ride(early ? withTrip(data, table.days.map((_: number, day: number) => trips(table, (day + 4) % 8)[0]).find(Boolean)) : data), LEN = lengthOf(data), lights = r.data.lights!, plan = new LightPlan(lights, r, LEN)
-    assert.ok(lights.length > (r.length < 3000 ? 0 : l.line === '233' ? 1 : ['724', '855'].includes(l.line) ? 2 : 3), l.file)        // 233 mostly takes the Föhringer Ring, 855 stays in Puchheim, 724 in Dachau
+    assert.ok(lights.length > (r.length < 3000 ? 0 : l.line === '233' ? 1 : ['724', '855'].includes(l.line) ? 2 : ['906', '967'].includes(l.line) ? 1 : 3), l.file)        // 233 mostly takes the Föhringer Ring, 855 stays in Puchheim, 724 in Dachau, 906 in the woods, 967 in Krailling
     lights.forEach((x, i) => { if (i) assert.ok(x.s > lights[i - 1].s, `${l.file}: signals out of order`) })
     // a waiting tram has its signal ahead of it
     for (const x of lights) for (const s of r.data.stops) assert.ok(Math.abs(s.s + LEN / 2 - x.s) > 1, `${l.file}: signal at the front of the tram, ${s.name}`)

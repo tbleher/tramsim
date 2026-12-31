@@ -6,6 +6,9 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 - 21 more regional buses: 258, 259, 261, 265, 266, 268 and X208 in the Würm valley, 720, 722, 724 and 726 in Dachau, 211, 212, 217, 220, X200 and X204 in the southeast,
   231 to Ismaning, 294 to Garching-Hochbrück, 860 and 862 between Freiham, Olching and Fürstenfeldbruck.
+- 8 more regional buses: 270 Höllriegelskreuth – Solln, 271 to Großdingharting, 906 and 967 around Planegg and Krailling, 962 Gauting – Fürstenried West,
+  X201 Dachau – Garching, X205 Arabellapark – Garching and X206 Feldmoching – Lohhof.
+- Twelve rides of older bus lines, among them 139, 140, 175 and 190, end at the platform of their stop instead of 30 to 50 m before it. Line 135 climbs its hill at Hinterbrühl more like the real one.
 - A free camera for debugging, hidden behind `#frei` in the address: search for a line or stop, fly anywhere, and copy a link to exactly this view.
 - Lines 14 and N19 run on their rails between Am Knie and Westbad; they used to run up to 12 m beside them.
 - Wires fade with distance as thin wires do, and the invented lamps above the track with their wires are only there in the dark.

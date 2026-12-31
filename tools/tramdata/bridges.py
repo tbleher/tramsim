@@ -12,6 +12,12 @@ from .config import GRID, TRACK_STEP, log
 from .geometry import gauss, polygons
 
 
+def hill(h, usual):
+    """How steep a road with these heights may be: as usual, or a little more than it is over 200 m, where it climbs a real hill."""
+    n = int(200 / TRACK_STEP)
+    return max(usual, min(.1, .02 + float(np.abs(h[n:] - h[:-n]).max()) / 200)) if len(h) > n else usual
+
+
 class Bridges:
     """Everything where the ground is not simply the terrain model.
 
@@ -208,17 +214,21 @@ class Bridges:
         h, fixed: from drive(); points, level: where all buses drive; other roads at another height are left alone. Returns what was changed."""
         out = []
         jump = np.abs(np.diff(h, append=h[-1:])) > .5              # over a single point, too short for the slope
-        steep = np.flatnonzero((np.abs(np.gradient(gauss(h, 1.2), TRACK_STEP)) > .08) | jump)
+        k = int(100 / TRACK_STEP)
+        climb = np.pad(np.abs(h[2 * k:] - h[:-2 * k]) / 200, k, mode="edge") if len(h) > 2 * k else np.zeros(len(h))       # that of a real hill
+        most = np.maximum(.08, np.minimum(.11, .035 + np.where(np.isfinite(climb), climb, 0)))
+        steep = np.flatnonzero((np.abs(np.gradient(gauss(h, 1.2), TRACK_STEP)) > most) | jump)
         for run in np.split(steep, np.flatnonzero(np.diff(steep) > 40) + 1) if len(steep) else []:
             i, j = max(0, run[0] - 40), min(len(h), run[-1] + 41)
             a, f, n = h[i:j], fixed[i:j], np.arange(j - i)
             if not np.isfinite(a).all():
                 continue
             near = np.lib.stride_tricks.sliding_window_view
-            full = near(np.pad(near(np.pad(a, 4, mode="edge"), 9).max(1), 4, mode="edge"), 9).min(1)
+            # not at the ends of the piece, where a slope would look like half a gap
+            full = near(np.pad(near(np.pad(a, 4, mode="edge"), 9).max(1), 4, constant_values=-np.inf), 9).min(1)
             own = np.convolve(p["below"][i:j], np.ones(17), "same") > 0             # the dip of its own underpass is no gap
             old, a = a, np.where(f | own | (full - a < .3), a, full)          # first fill what is only a narrow gap, such as a canal
-            far = np.abs(np.subtract.outer(n, n)) * .065 * TRACK_STEP
+            far = np.abs(np.subtract.outer(n, n)) * hill(a, .065) * TRACK_STEP
             new = ((a[None] - far).max(1) + (a[None] + far).min(1)) / 2
             if f.any():
                 low, high = (a[f][None] - far[:, f]).max(1), (a[f][None] + far[:, f]).min(1)
@@ -227,7 +237,7 @@ class Bridges:
             for part in np.split(change, np.flatnonzero(np.diff(change) > 3) + 1) if len(change) else []:
                 k, m = max(0, part[0] - 1), min(len(n) - 1, part[-1] + 1)
                 piece = LineString(p["xy"][i + k:i + m + 1])
-                area = piece.buffer(6)
+                area = piece.buffer(6, cap_style="flat")         # a round end would make the slope beyond it level
                 over = [q for q in self.tree.query(area) if self.decks[q][0].intersects(area)] if self.tree else []
                 # the grid points just below the end of a bridge belong to it: they pull down the ground beside it
                 area = area.difference(unary_union([self.decks[q][0].buffer(-GRID - .5) for q in over]))
@@ -305,8 +315,8 @@ class Bridges:
                     k += 2
                 else:
                     k += 1
-            if np.abs(np.diff(new)).max() > .07 * TRACK_STEP:
-                far = np.abs(np.subtract.outer(np.arange(len(new)), np.arange(len(new)))) * .07 * TRACK_STEP
+            if np.abs(np.diff(new)).max() > (limit := hill(new, .07)) * TRACK_STEP:
+                far = np.abs(np.subtract.outer(np.arange(len(new)), np.arange(len(new)))) * limit * TRACK_STEP
                 new = ((new[None] - far).max(1) + (new[None] + far).min(1)) / 2
             here, step = LineString(q), np.arange(len(q))
             for base, top in structures:
@@ -339,7 +349,7 @@ class Bridges:
                     continue
                 line = LineString(xy)
                 old = [i for i, (d, _) in enumerate(self.decks) if d.intersects(line) and not self.carries[i]]
-                axis = self._axis(line)
+                axis = self._axis(line, path=p["xy"])
                 if not axis or any(d.intersects(line) for i, (d, _) in enumerate(self.decks) if self.carries[i]):
                     log(f"  bus bridge left as it is at {xy[len(xy) // 2].round()}")
                     continue
@@ -373,14 +383,21 @@ class Bridges:
         line, a, b = axis
         return max(sign * (a + (b - a) * f - float(self.terrain.h(*line.interpolate(f, normalized=True).coords[0]))) for f in np.linspace(0, 1, 21))
 
-    def _axis(self, l, up=True, lanes=()):
+    def _axis(self, l, up=True, lanes=(), path=None):
         """Extend a line at both ends to where the ground is even: (line, start height, end height).
 
         up: look for the ground a bridge rests on, otherwise for that of a road below.
-        lanes: paths of buses; a road below may be found only along one of them, where it bends just outside the tunnel."""
+        lanes: paths of buses; a road below may be found only along one of them, where it bends just outside the tunnel.
+        path: the way of the bus that l is a part of; the ground is looked for along it, not straight on, where a hill may be."""
         def firm(p, q):
             d = (p - q) / (np.linalg.norm(p - q) or 1)
-            best, height = search([p + d * k for k in range(41)])
+            straight = [p + d * k for k in range(41)]
+            if path is not None:
+                i = int(np.hypot(*(path - p).T).argmin())
+                on = path[i:i + 30] if (path[min(i + 3, len(path) - 1)] - path[max(i - 3, 0)]) @ d > 0 else path[i::-1][:30]
+                if len(on) > 2 and (way := LineString(on)).length >= 41:
+                    straight = [np.array(way.interpolate(k).coords[0]) for k in range(41)]
+            best, height = search(straight)
             for xy in lanes:
                 away = np.hypot(*(xy - p).T)
                 i = int(away.argmin())
@@ -402,7 +419,8 @@ class Bridges:
             even = [k for k in range(35) if not any(steep[k:k + 6])] or [max((k + 1 for k in range(40) if steep[k]), default=0)]
             best = even[0]
             for k in even:
-                if (h[k] - h[best] if up else h[best] - h[k]) > 1:
+                # not up a road that climbs a hill behind the bridge, as at Grünwald
+                if (h[k] - h[best] if up else h[best] - h[k]) > (max(1, .1 * (k - best)) if up else 1):
                     best = k
             gap = int(np.argmin(h[:16]))                       # a short stretch of open sky between two tunnels
             if not up and h[best] - h[gap] > 3:

@@ -33,7 +33,7 @@ can be tested without a browser.
 - Chunk positions are int16 at 1/64 m, so nothing may reach more than 512 m out of its chunk; huge roofs are cut up.
 - Parsed LoD2 tiles are cached as `raw/lod2/*.pickle`; raise `PARSER` when changing `parse_tile()`.
 - Lines are built together, so shared chunks exist once; the default of `--route` is all 13 day lines, 4 night lines (`NIGHT_LINES`),
-  93 bus lines (`BUS_LINES`) and 44 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
+  93 bus lines (`BUS_LINES`) and 52 regional buses (`REGIONAL_LINES`). Keep buses last, regional ones at the very end: tests and `#line=` count the rides.
 - The map data comes from two public Overpass servers, one question at a time with a pause (`ask()` in `downloads.py`). They block who asks for too much at once.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes a bit over an hour without downloads.
@@ -126,7 +126,10 @@ Lines 50 to 64 and 100, 61 city lines, X36, X80, O7 and 15 night lines (`BUS_LIN
 - The deck above an underpass ends a little beyond its entrance: `drive()` never takes it for the bus that goes below, and `ease()` never fills that dip.
 - `ease()` runs last and spreads steps where the lanes meet bridges, lids and dug-out roads over the ground before them. Tunnels
   are dug out along the bus lane where the road bends just outside (`lanes` in `_axis()`, `_dig_mouths()`). `drive()` is the height of a bus.
+  On a real hill (`hill()`: the climb over 200 m) all these limits are higher, or they cut steps into a road that is simply steep, as that of line 271 from the Isar bridge up to Grünwald (7 to 9 %).
+- The ground on which a bus bridge ends is looked for along the lane (`path` in `_axis()`), not straight on, where a hillside may be, and not further up a road that climbs.
 - Where MVG does not know the road, its shape is a straight line across country (132, 159): `on_roads()` takes the way of the OSM route there.
+  An OSM route that ends more than 25 m from the first or last stop is not used (967, and one direction of 139, 140, 170, 175, 183, 190, 196, 197).
   `with_ends()` also asks for routes of other companies (X80 has no operator in OSM).
 - `road_marks()` adds kerbs, lane lines, stop lines and the asphalt the bus needs, only within 120 m of a bus line (ground
   kinds `kerb`, `dashes`, `marking`).

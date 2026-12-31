@@ -63,7 +63,8 @@ def bus_path(trip, line, variant=False):
     for r in elements:
         if r["type"] == "relation" and r["tags"]["ref"] == line and (l := stitch(r)) is not None and l.project(probe[0]) < l.project(probe[-1]):
             off = [l.distance(p) for p in probe]
-            if max(off) < 60 and abs(l.length / shape.length - 1) < .03:         # neither detours nor loops missing
+            ends = max(l.distance(Point(trip["stops"][i]["xy"])) for i in (0, -1))      # some routes begin a street too late
+            if max(off) < 60 and ends < 25 and abs(l.length / shape.length - 1) < .03:         # neither detours nor loops missing
                 best = min(best, (float(np.mean(off)), r), key=lambda t: t[0])
     # MVG's shape sometimes makes a detour that the running times know nothing of: then take the usual route past all stops
     at = [2.0 * i for i in along(np.array([shape.interpolate(v).coords[0] for v in np.arange(0, shape.length, 2)]), [p["xy"] for p in trip["stops"]], 5)]
