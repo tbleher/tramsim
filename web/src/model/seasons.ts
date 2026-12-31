@@ -30,10 +30,13 @@ export function treeLook(season: Season, dice: number): { bare: boolean; color?:
   return { bare: false, color: l[Math.min(l.length - 1, Math.floor((dice - EVERGREEN) / (1 - EVERGREEN) * l.length))] }
 }
 
-/** Colours of the ground that differ from summer, see GROUND in workers/chunk-worker.ts. */
+/** Colours of the ground, with what stands on the fields then: rape in blossom in spring, bare soil before the maize and after the harvest. They are those that differ from summer, see GROUND in workers/chunk-worker.ts. */
 export const GREENS: Record<Season, Record<string, string>> = {
-  spring: { grass: '#93b765', wood: '#7a9a58', garden: '#9fbf6c', grasstrack: '#8aad5e' },
+  spring: { grass: '#93b765', wood: '#7a9a58', garden: '#9fbf6c', grasstrack: '#8aad5e',
+    wheat: '#84a857', barley: '#90b260', maize: '#a68f70', rape: '#dfcd4c', clover: '#7fab59', heath: '#a5a873', orchard: '#9bbb6b' },
   summer: {},
-  autumn: { grass: '#98a467', wood: '#9a8452', garden: '#a6a86c', pitch: '#abb185', grasstrack: '#909c60' },
-  winter: { grass: '#9a9d72', wood: '#84775a', garden: '#a3a27b', pitch: '#acae8c', grasstrack: '#929569' },
+  autumn: { grass: '#98a467', wood: '#9a8452', garden: '#a6a86c', pitch: '#abb185', grasstrack: '#909c60',
+    wheat: '#a18b6c', barley: '#95a266', maize: '#bfad80', rape: '#80995a', clover: '#8f9f61', heath: '#a79668', orchard: '#a1a366' },
+  winter: { grass: '#9a9d72', wood: '#84775a', garden: '#a3a27b', pitch: '#acae8c', grasstrack: '#929569',
+    wheat: '#96976d', barley: '#92976b', maize: '#94826d', rape: '#878f63', clover: '#959a6f', heath: '#9b8f70', orchard: '#9b9b74' },
 }

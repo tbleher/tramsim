@@ -2,9 +2,11 @@
 import numpy as np
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import linemerge, polygonize, unary_union
+from shapely.prepared import prep
 
 from .config import TO_GEO, TO_UTM
 from .downloads import overpass
+from .fields import load_fields
 
 ROAD_WIDTH = dict(motorway=12, trunk=12, primary=11, secondary=9, tertiary=8, residential=6, unclassified=6, living_street=5.5,
                   service=3.5, pedestrian=5, footway=2.2, path=1.8, cycleway=2, steps=2.2, track=2.5, bridleway=2)
@@ -13,8 +15,8 @@ NAMED = {"trunk", "primary", "secondary", "tertiary", "unclassified", "residenti
 # roads with traffic lights for cars
 DRIVE = NAMED - {"pedestrian"} | {"motorway", "service"}
 # paint order; the client has one colour per name
-KINDS = ["pavement", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "kerb", "path", "road", "cycleway", "dashes", "marking", "ford",
-         "platform", "track", "grasstrack"]
+KINDS = ["pavement", "wheat", "maize", "barley", "clover", "rape", "heath", "orchard", "sand", "grass", "wood", "garden", "pitch", "water", "railbed", "plaza", "sidewalk", "kerb",
+         "path", "road", "cycleway", "dashes", "marking", "ford", "platform", "track", "grasstrack"]
 
 
 def road_width(t):
@@ -52,7 +54,9 @@ def load_osm(area, corridor, dug=()):
         if not part.is_empty:
             for el in overpass(map_query(part.bounds), f"area{i}"):
                 found[el["type"], el["id"]] = el
-    return sort_osm(found.values(), dug)
+    osm = sort_osm(found.values(), dug)
+    osm["areas"] += load_fields(prep(corridor))
+    return osm
 
 
 def map_query(area):

@@ -12,6 +12,7 @@ import { streetViewUrl, toLatLon } from '../src/model/geo.ts'
 import { lightAt, sunAt, windowsAt } from '../src/model/daylight.ts'
 import { LightPlan, type CarState } from '../src/model/lights.ts'
 import { dateOf, GREENS, seasonOf, SEASONS, treeLook, type Season } from '../src/model/seasons.ts'
+import { COSTS } from '../src/model/walk.ts'
 import { Ride, Track, type LineData } from '../src/model/ride.ts'
 import { DRAWBAR, HITCH, MINI_BASE, NOSE, SOLO_BASE, Trail, WHEELBASE } from '../src/model/trail.ts'
 
@@ -160,6 +161,11 @@ test('seasons change the sun, the trees and the grass', () => {
     assert.equal(seasonOf(dateOf(s, 2027)), s)
     for (const c of Object.values(GREENS[s])) assert.match(c, /^#[0-9a-f]{6}$/)
     for (const d of [...dice, 1]) assert.match(treeLook(s, d).color ?? '#000000', /^#[0-9a-f]{6}$/)
+  }
+  // what grows on the fields looks different in every season, and one can walk there
+  for (const crop of ['wheat', 'barley', 'maize', 'rape', 'clover', 'heath', 'orchard']) {
+    assert.equal(new Set(all.map(s => GREENS[s][crop])).size, 4, crop)
+    assert.ok(COSTS[crop] > COSTS.path, crop)
   }
   const up = (s: Season) => sunAt(dateOf(s, 2027), 19 * 3600).elevation > 0
   assert.deepEqual(all.map(up), [true, true, false, false])

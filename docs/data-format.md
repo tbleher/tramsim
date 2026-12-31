@@ -20,7 +20,7 @@ A direction such as `0b` is a variant: the same ends, but some stops are left ou
 | `origin` | East and north of the zero point |
 | `chunk`, `grid` | Edge of a chunk (250 m), spacing of the terrain grid (2.5 m) |
 | `q` | Units per metre of the positions in chunks (64) |
-| `kinds` | Kinds of ground, in the order in which they are painted |
+| `kinds` | Kinds of ground, in the order in which they are painted; `wheat` to `orchard` are fields and the like |
 | `cell` | Edge of the squares in `cells` (500 m) |
 | `lines` | One entry per ride: `line`, `color`, `headsign`, `file`, `times`, `from`, `to`, `minutes`, `stops` (names), `at` (their places), `cells` (squares the way runs through); `bus`, `solo` or `mini` for shorter buses, `regional` for those of the MVV |
 | `colours` | Colours of walls and roofs that the map knows, at most 255 |

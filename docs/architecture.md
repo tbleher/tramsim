@@ -258,6 +258,17 @@ At most 255 colours are kept (`colours` in `index.json`), the rarer ones take th
 - Marked crossings (`crossing_marks()`) are painted on the ground: zebra stripes (`marking`) and dashed fords (`ford`), only where OSM says that they are marked.
 - Keep long lines out of `simplify()` on the union of all ways: it takes minutes. `pieces()` cuts lines up, which makes distances to them fast.
 
+## Fields
+
+`tools/tramdata/fields.py` gives areas of ground to `load_osm()`; the page only paints them (`GROUND` and `MAP` in `chunk-worker.ts`, `GREENS` in `seasons.ts`, `COSTS` in `walk.ts`).
+
+- `landuse=farmland`, `orchard`, `vineyard`, `plant_nursery`, `allotments`, `quarry`, `natural=wetland` and `heath` of OSM. Asked for in 11 strips of a fixed box (`BOX`), so that new lines need no new
+  downloads; it must grow when a line leaves it.
+- OSM hardly ever knows the crop, and draws many fields as one area. `plots()` cuts areas above 3 to 6 ha across their longer side, and each plot gets a crop by the usual shares (`CROPS`). The dice
+  start from the number of the area in OSM, so a field stays the same whatever lines are built.
+- They come first in `KINDS`, so everything else is painted over them. They add 0.3 % to the data.
+- For trials: buffer each line and join the buffers. A buffer around the union of all lines took all memory, and the system closed the whole terminal.
+
 ## Hedges, fences and walls
 
 `tools/tramdata/barriers.py` cuts them into pieces of at most 5 m, which follow the ground, and drops those near a lane or track, on or across a road, and inside buildings.

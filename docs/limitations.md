@@ -99,6 +99,8 @@ Ideas for more open data are in [ideas.md](ideas.md).
   all that would stand in the lane of a vehicle. Which way a bench looks is mostly guessed, and the bicycles are invented.
 - **Hedges, fences and walls only as far as they are mapped**, within 90 m of a line. Most fences have no type in the data: then wire mesh, bars or pickets are drawn at random. Most
   heights are guessed. Gates are not drawn; where a road or path goes through there is a gap.
+- **Crops are invented**: the map has the fields, but hardly ever what grows there, and often many fields as one area, which is then divided at random. They are flat colours: nothing stands on them, not even
+  maize in summer or trees in orchards. Verges between field and road that the map does not have stay sandy.
 - **Seasons are simple**: which trees stay green in winter is a guess (12 %), because the data has no species, and there is no
   snow. The timetable is the same in every season.
 - No weather, no cars, no pedestrians.

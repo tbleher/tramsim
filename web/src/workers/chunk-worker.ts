@@ -20,11 +20,13 @@ const GROUND: Record<string, string> = {
   plaza: '#cfc9bd', sidewalk: '#b5b0a7', kerb: '#d6d2c8', path: '#cdc4b2', road: '#6f7277', cycleway: '#a8786c', platform: '#dad6cd',
   dashes: '#e6e6e2', marking: '#e6e6e2', ford: '#dcdcd8',
   track: '#63666b', grasstrack: '#86a564',
+  wheat: '#b9b871', barley: '#d2be7c', maize: '#7f9e52', rape: '#a2aa64', clover: '#86ae5f', heath: '#a8a87a', orchard: '#93b06e',
 }
 /** Colours of the small map; other kinds of ground are left out there. */
 const MAP: Record<string, string> = {
   sand: '#e6dfc9', grass: '#cfe0b8', wood: '#b9d3a2', garden: '#d5e3c1', pitch: '#cadbb6', water: '#9cc6dc', railbed: '#d8d3ca', plaza: '#f5f3ee',
   path: '#f7f5f0', road: '#ffffff', cycleway: '#f7f5f0', platform: '#f7f5f0', track: '#ffffff', grasstrack: '#cfe0b8',
+  wheat: '#ebe6cd', barley: '#ebe6cd', maize: '#ebe6cd', rape: '#ebe6cd', clover: '#ebe6cd', heath: '#dde0c3', orchard: '#d5e3c1',
 }
 const hex = (s: string) => [1, 3, 5].map(i => Math.round(255 * (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2))
 const WALLS = ['#eee3c8', '#e8d6ae', '#f1ece0', '#e3cfa8', '#ead9c2', '#dcd6c8', '#efe2b8', '#e6c9a6',

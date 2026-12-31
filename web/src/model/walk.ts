@@ -3,7 +3,7 @@
 /** Costs of a metre, written as bytes: 4 stands for 1, the best ground. Nothing is forbidden, so there always is a way. */
 export const COSTS: Record<string, number> = {
   pavement: 8, sand: 8, grass: 12, wood: 20, garden: 26, pitch: 20, water: 160, railbed: 50, plaza: 4, sidewalk: 4, path: 4, road: 30, cycleway: 12, ford: 5, marking: 5,
-  platform: 4, track: 34, grasstrack: 40,
+  platform: 4, track: 34, grasstrack: 40, wheat: 24, barley: 24, maize: 24, rape: 24, clover: 16, heath: 14, orchard: 16,
 }
 export const WALL = 240, FENCE = 160, BEHIND_TRAM = 100
 const BEST = 4
