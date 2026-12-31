@@ -466,7 +466,7 @@ class Bridges:
         h = self.on_axes(self.decks[i][1], x, y)
         if i in self.lids:       # the embankment as it was, but high enough for the overhead wire of trams, or for a bus
             t = self.terrain
-            return max(h + (3.9 if self.carries[i] else 5.7), float(t._bil(self.lids[i], (x - t.x0) / GRID, (y - t.y0) / GRID)))
+            return max(h + (3.9 if self.carries[i] else 5.7), float(self.lids[i].height((x - t.x0) / GRID, (y - t.y0) / GRID)))
         return h
 
     def at(self, x, y):

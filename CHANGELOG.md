@@ -2,6 +2,10 @@
 
 The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
 
+## 2026-12-31
+
+- The data build needs half the memory (at most 4.8 GB for all lines instead of about 9) and no longer slows down for lack of it. Its result is the same.
+
 ## 2026-12-30
 
 - 21 more regional buses: 258, 259, 261, 265, 266, 268 and X208 in the Würm valley, 720, 722, 724 and 726 in Dachau, 211, 212, 217, 220, X200 and X204 in the southeast,

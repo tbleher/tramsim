@@ -37,6 +37,9 @@ can be tested without a browser.
 - The map data comes from two public Overpass servers, one question at a time with a pause (`ask()` in `downloads.py`). They block who asks for too much at once.
 - In the build, ask `dwithin()` of a prepared geometry instead of comparing `distance()`: up to 50 times faster on city-wide lines.
   A build must give the same files each time; compare checksums after changes for speed. It takes a bit over an hour without downloads.
+- Memory: the build covers a whole region, so nothing with an entry per building, tree or terrain point may be a Python list. The terrain is kept in blocks, only where there are lines, and
+  copies share them (`Grid` in `terrain.py`); the buildings wait on disk for their chunk (`Store` in `buildings.py`); the trees are arrays; the map is read in a process of its own (`load_osm()`), which gives
+  back what reading it took. When memory runs out the computer swaps, and the build takes twice as long.
 - `npm run build` copies the data into `dist/`: after a data build run it again before looking at the preview.
 - `npm run dev` takes the data straight from the disk (`freshData` in `web/vite.config.js`): Vite itself only knows the files that were there when it
   started, and answers with the start page for new ones.

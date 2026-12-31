@@ -18,7 +18,7 @@ Downloads are cached in raw/. Output goes to web/public/data/:
 Coordinates: metres in ETRS89/UTM32 minus the origin, x = east, y = north,
 z = height. The client maps them to three.js as (x, z, -y).
 """
-import argparse, collections, hashlib, json, math, random, shutil
+import argparse, array, collections, hashlib, json, math, random, shutil
 import concurrent.futures as cf
 
 import numpy as np
@@ -38,7 +38,7 @@ from tramdata.terrain import Terrain
 from tramdata.osm import KINDS, load_osm
 from tramdata.lanes import BUS_FRONT, MINI_FRONT, SOLO_FRONT, bus_lane, road_marks, widened
 from tramdata.bridges import Bridges
-from tramdata.buildings import CELL, cells, read_buildings, tile_bridges
+from tramdata.buildings import CELL, Store, cells, read_buildings, tile_bridges
 from tramdata.streetsigns import crossings, nearby, street_signs
 from tramdata.shops import GLYPHS, SHOP_REACH, shop_signs, shops
 from tramdata.barriers import barriers, by_chunk, load_barriers, sections
@@ -73,15 +73,16 @@ def plant(osm, buses, bridges, terrain, area, ox, oy, holes):
 
     Also returns the places of all of them."""
     rnd = random.Random(1)
-    spots = []
+    spots = array.array("d")             # x, y, height, x, ...: millions of trees, which would fill gigabytes as lists
     for x, y, h in osm["trees"]:
         try:
             h = float(h.replace("m", ""))
         except (AttributeError, ValueError):
             h = rnd.uniform(8, 15)
-        spots.append((x, y, min(35, max(3, h))))
+        spots.extend((x, y, min(35, max(3, h))))
     for l in osm["rows"]:
-        spots += [(*l.interpolate(d).coords[0], rnd.uniform(9, 14)) for d in np.arange(0, l.length, 9)]
+        for d in np.arange(0, l.length, 9):
+            spots.extend((*l.interpolate(d).coords[0], rnd.uniform(9, 14)))
     for k, g in osm["areas"]:
         if k == "wood":
             g = g.intersection(box(*area))
@@ -92,17 +93,18 @@ def plant(osm, buses, bridges, terrain, area, ox, oy, holes):
             for _ in range(int((c - a) * (d - b) / 70)):
                 x, y = rnd.uniform(a, c), rnd.uniform(b, d)
                 if inside.contains(Point(x, y)):
-                    spots.append((x, y, rnd.uniform(9, 19)))
+                    spots.extend((x, y, rnd.uniform(9, 19)))
     keepout = unary_union([l.buffer(2.6) for l, _ in osm["tram"]] + [widened([p["xy"] for p in buses], 2.6)] + [d[0] for d in bridges.decks] + [h.buffer(1) for h in holes]
                           + [g for k, g in osm["areas"] if k == "water"])
     shapely.prepare(keepout)
     pts = np.array(spots).reshape(-1, 3)
     pts = pts[~shapely.contains_xy(keepout, pts[:, 0], pts[:, 1])]
-    trees = collections.defaultdict(list)
-    for (x, y, h), z in zip(pts, terrain.h(pts[:, 0], pts[:, 1])):
-        if not math.isfinite(z):
-            continue
-        trees[int((x - ox) // CHUNK), int((y - oy) // CHUNK)].append((x - ox, y - oy, z, h))
+    a = np.column_stack([pts[:, 0] - ox, pts[:, 1] - oy, terrain.h(pts[:, 0], pts[:, 1]), pts[:, 2]])
+    a = a[np.isfinite(a[:, 2])]
+    home = (a[:, :2] // CHUNK).astype(int)
+    order = np.lexsort((home[:, 1], home[:, 0]))             # keeps the order within a chunk
+    cuts = np.flatnonzero(np.diff(home[order], axis=0).any(1)) + 1
+    trees = {tuple(home[run[0]].tolist()): a[run] for run in np.split(order, cuts)} if len(a) else {}
     log(f"{len(pts)} trees")
     return trees, pts[:, :2]
 
@@ -219,7 +221,8 @@ def main():
 
     terrain = Terrain(area, [(ox + cx * CHUNK, oy + cy * CHUNK) for cx, cy in chunks])
     log("terrain ready")
-    osm = load_osm(area, corridor.buffer(CHUNK * 1.5), [l for p in buses for l in p["tunnels"]])
+    with cf.ProcessPoolExecutor(1) as ex:                    # in a process of its own, which gives back the gigabyte that it needs for reading
+        osm = ex.submit(load_osm, area, corridor.buffer(CHUNK * 1.5), [l for p in buses for l in p["tunnels"]]).result()
     osm["tram"] = curved_tracks(osm["tram"])
     ways = unary_union([LineString(p["xy"]).simplify(.3) for *_, p in paths])
     shapely.prepare(ways)
@@ -247,7 +250,7 @@ def main():
         return bridges.drive(p)[0]
 
     # buildings
-    buildings, wanted = collections.defaultdict(list), set(chunks)
+    buildings, wanted = Store(), set(chunks)
     decks = unary_union([d[0] for d in bridges.decks])
     tracks = unary_union([l.buffer(1) for l, _ in osm["tram"]] + [widened([p["xy"] for p in buses], 1)])
     rail_points = np.array([(x, y, surface(x, y)) for l, _ in osm["tram"] for x, y in l.segmentize(3).coords]
@@ -260,7 +263,7 @@ def main():
 
     counted = load_storeys(area)
     plans = np.array([c[0] for c in counted], object)
-    drawn, counts, sure = STRtree(plans), [c[1] for c in counted], 0
+    drawn, counts, total = STRtree(plans), [c[1] for c in counted], np.zeros(4, int)
 
     def near_tile(f, tree, shapes, values):
         """The outlines on one tile of buildings, with their colours or storeys."""
@@ -269,12 +272,12 @@ def main():
         return shapes[i], [values[k] for k in i]
     with cf.ProcessPoolExecutor(4) as ex:
         for part, n in ex.map(read_buildings, [(f, wanted, ox, oy, decks, tracks, rail_points, near_tile(f, found, outlines, numbers), near_tile(f, drawn, plans, counts)) for f in files]):
-            sure += n
+            total[3] += n
             for k, v in part.items():
-                buildings[k] += v
-    all_ = [a for b in buildings.values() for _, _, a, _ in b]
-    log(f"{len(all_)} buildings, {sum(bool((a[a[:, 1] == 0, 3] > 0).any()) for a in all_)} with a known colour of the walls, "
-        f"{sum(bool((a[a[:, 1] > 0, 3] > 0).any()) for a in all_)} of the roof; {len(colours)} colours; {sure} with a known number of storeys")
+                buildings.add(k, v)
+                total[:3] += np.sum([(1, (a[a[:, 1] == 0, 3] > 0).any(), (a[a[:, 1] > 0, 3] > 0).any()) for _, _, a, _ in v], axis=0, dtype=int)
+    del coloured, outlines, found, counted, plans, drawn
+    log(f"{total[0]} buildings, {total[1]} with a known colour of the walls, {total[2]} of the roof; {len(colours)} colours; {total[3]} with a known number of storeys")
 
     # ground colours, shifted to local coordinates and sorted into paint order
     shift = lambda g: shapely.transform(g, lambda c: c - (ox, oy))
@@ -358,6 +361,7 @@ def main():
     new = OUT.with_name("data.new")        # swapped in at the end, so a failed run changes nothing
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
+    del osm, walls, houses
     listing, total, tris = [], 0, 0
     for cx, cy in chunks:
         ux, uy = ox + cx * CHUNK, oy + cy * CHUNK
@@ -380,8 +384,7 @@ def main():
         runs = rails.get((cx, cy), [])
         if runs:
             sec["rail"] = rel([p for r in runs for p in r], cx, cy, base)
-        if t := trees.get((cx, cy)):
-            a = np.array(t)
+        if (a := trees.get((cx, cy))) is not None:
             sec["trees"] = np.column_stack([rel(a[:, :3], cx, cy, base), np.round(a[:, 3] * Q).astype("<i2")]).astype("<i2")
         if t := things.get((cx, cy)):
             sec["things"] = section(t, cx, cy, base)

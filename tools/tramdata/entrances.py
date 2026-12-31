@@ -97,7 +97,7 @@ def fill(terrain, things, grid):
             continue
         shape = rectangle(np.array([x, y]), np.array([math.cos(math.radians(to)), math.sin(math.radians(to))]), long, wide)
         i, j, n = round((x - terrain.x0) / grid), round((y - terrain.y0) / grid), int(18 / grid)
-        part = terrain.g[j - n:j + n + 1, i - n:i + n + 1]
+        part = terrain.g.read(j - n, j + n + 1, i - n, i + n + 1)
         if part.shape != (2 * n + 1, 2 * n + 1) or not np.isfinite(part).all():
             continue
         gx, gy = np.meshgrid(np.arange(-n, n + 1) * grid, np.arange(-n, n + 1) * grid)
@@ -112,6 +112,7 @@ def fill(terrain, things, grid):
             use = better
         low = (away < 5) & (part < plane - .05)
         part[low] = plane[low]
+        terrain.g.write(j - n, i - n, part)
 
 
 def entrances(found, ways, lanes, roads):

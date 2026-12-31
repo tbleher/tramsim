@@ -1,5 +1,5 @@
 """The LoD2 buildings."""
-import collections, hashlib, pickle
+import collections, hashlib, pickle, tempfile
 from xml.etree.ElementTree import iterparse
 
 import mapbox_earcut as earcut
@@ -9,7 +9,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from .colours import Colours
-from .config import CHUNK
+from .config import CHUNK, RAW
 from .geometry import cut
 from .storeys import Storeys
 
@@ -103,6 +103,25 @@ def thin(v, tri, kind):
     return all_.reshape(-1, 3), np.arange(3 * len(all_)).reshape(-1, 3), kinds
 
 
+class Store:
+    """The buildings of each chunk, on disk until the chunk is written: together they are more than a gigabyte."""
+
+    def __init__(self):
+        self.file, self.places = tempfile.TemporaryFile(dir=RAW), collections.defaultdict(list)
+
+    def add(self, key, buildings):
+        data = pickle.dumps(buildings, -1)
+        self.places[key].append((self.file.seek(0, 2), len(data)))
+        self.file.write(data)
+
+    def get(self, key):
+        out = []
+        for at, size in self.places.get(key, ()):
+            self.file.seek(at)
+            out += pickle.loads(self.file.read(size))
+        return out
+
+
 def read_buildings(args):
     """Return {chunk: [(vertices, triangles, attributes, (foot, height of a storey, storeys))]} for one LoD2 tile, and how many buildings have a known number of storeys.
 
@@ -156,7 +175,7 @@ def read_buildings(args):
         known += sure
         if not big:
             keep, where = np.unique(tri, return_inverse=True)
-            out[home(v)].append((v[keep], where.reshape(-1, 3), a[keep], floors))
+            out[home(v)].append((v[keep], where.reshape(-1, 3).astype(np.uint32), a[keep], floors))
             continue
         pieces = collections.defaultdict(list)       # huge structures (station roofs) are cut up
         for corners, look in cut(v[tri], a[tri]):
