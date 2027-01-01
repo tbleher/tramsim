@@ -343,6 +343,9 @@ Baden-Württemberg; those of Bavaria have none, so they are the `addr:housenumbe
   something changes (number of lines, new guesses, what the browser stores). Its pictures in `web/public/bilder` are taken from the game.
 - Start page: `lineButtons()` in `main.ts` shows one group of lines at a time (`web/src/model/linegroups.ts`: Tram, Metrobus with the express buses,
   Stadtbus, Regional, Nacht; only those with lines) or those that fit the number typed. The line chosen last is kept in `localStorage` (`linie`).
+- Controls during a ride: on phones (the media queries in `style.css`) two rows, one in landscape, for what is needed all the time; `#extra` opens above the button with three dots (`#more`). On larger
+  screens `#extra` is `display: contents`, so its buttons stand in the row with the others, and `order` sorts them. Parts of a label with the class `long` are left out on phones.
+  A new button belongs into `#extra`.
 - Small map (`web/src/ui/minimap.ts`), button "Karte" or key M, on at first; a choice is kept in `localStorage` (`karte`). North is up. 900 m wide, pictures of the chunks painted
   by `chunk-worker.ts` (`map()`) from the ground shapes and the roof triangles already loaded, only while the map is on. It names the next change once that is in view.
   Drawn every 80 ms; no measurable cost in the frame rate.

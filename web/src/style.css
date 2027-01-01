@@ -99,7 +99,11 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #controls a { display: inline-flex; align-items: center; text-decoration: none; }
 .group { display: flex; gap: 2px; }
 #rate { min-width: 3.2rem; }
-#pause svg { display: block; width: 1.05rem; height: 1.05rem; fill: currentColor; }
+#more { display: none; }
+#extra { display: contents; }
+#streetview, #bug { order: 1; }
+#leave { order: 2; }
+#pause svg, #more svg { display: block; width: 1.05rem; height: 1.05rem; fill: currentColor; }
 #pause:not(.paused) .play, #pause.paused .bars { display: none; }
 #report { width: min(34rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.25rem 1.5rem; color: var(--ink); background: #fbfaf6;
   border: 0; border-radius: 6px; box-shadow: 0 12px 40px #10202f40; }
@@ -121,7 +125,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }
 #credits a { color: inherit; }
 #sources { display: none; }
-@media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #map { width: 9rem; height: 9rem; } #controls button, #controls a { padding: 0 .55rem; } }
+@media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #map { width: 9rem; height: 9rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
 /* phones: one line with the names of the sources, which opens the full credits */
 @media (max-width: 40rem), (max-height: 30rem) {
@@ -130,6 +134,22 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
   #map { width: 9rem; height: 9rem; }
   #large { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
   #hint { display: none; }
+  /* controls: only what is needed all the time, the rest behind three dots; large enough for a thumb */
+  #controls { gap: .25rem; width: max-content; max-width: calc(100% - 1rem); padding: .35rem; font-size: .9rem; }
+  #controls .long { display: none; }
+  #controls output { min-width: 0; padding: 0 .25rem; }
+  #controls #speed { min-width: 4.2rem; }
+  #controls button, #controls a { min-height: 2.6rem; padding: 0 .55rem; }
+  #controls > button { line-height: 1.15; }
+  #back, #pause, #rate, #more { display: grid; place-items: center; min-width: 2.3rem; }
+  #skip { order: 1; }
+  #back, #pause, #rate, #more { order: 2; }
+  #leave { order: 3; }
+  #controls #back { font-size: 1.4rem; line-height: 1; }
+  #extra { position: absolute; right: 0; bottom: calc(100% + .35rem); display: none; flex-direction: column; gap: .25rem; min-width: 10rem; padding: .35rem;
+    background: var(--board); border-radius: 4px; font-size: 1rem; }
+  #more[aria-expanded="true"] + #extra { display: flex; }
+  #extra button, #extra a { justify-content: flex-start; text-align: left; padding: 0 .8rem; }
   #credits { padding: 0; background: #fbfaf6; }
   #sources { display: block; width: 100%; min-height: 2rem; padding: 0 .75rem; overflow: hidden; font: inherit; color: inherit; white-space: nowrap; text-overflow: ellipsis;
     background: none; border: 0; cursor: pointer; }
@@ -139,6 +159,15 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
   #sources[aria-expanded="true"] + #credit { display: block; }
 }
 
+/* upright: clock and views above, the buttons below, getting off always in the corner */
+@media (max-width: 40rem) {
+  #controls { width: calc(100% - 1rem); }
+  #controls::before { content: ''; flex-basis: 100%; order: 1; }
+  #views { margin-left: auto; }
+  #controls > :is(#skip, #leave) { padding: 0 .35rem; }
+  #skip { width: 5.2rem; }                               /* two lines, the same width whatever it says */
+  #controls > :is(#back, #pause, #rate, #more) { flex: 1; min-width: 1.6rem; padding: 0; }
+}
 /* small phones: five groups do not fit side by side */
 @media (max-width: 420px) {
   #groups { flex-wrap: wrap; }

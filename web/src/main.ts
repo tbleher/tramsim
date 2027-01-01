@@ -162,7 +162,7 @@ function showView() {
     b.setAttribute('aria-pressed', String(!free && b.dataset.view === view))
     b.disabled = !!platform || !!walk
   }
-  $('skip').textContent = walk ? 'Weg überspringen' : platform ? 'Nicht warten' : 'Nächster Halt'
+  $('skip').textContent = walk ? 'Weg über\u00adspringen' : platform ? 'Nicht warten' : 'Nächster Halt'
 }
 function setPaused(p: boolean) { paused = p; $('pause').classList.toggle('paused', p); $('pause').title = p ? 'Weiter (Leertaste)' : 'Pause (Leertaste)'; $('pause').setAttribute('aria-label', p ? 'Weiter' : 'Pause') }
 function setRate(r: number) { rate = r; $('rate').textContent = `${r}×` }
@@ -213,7 +213,7 @@ async function board(i: number, at = 0, stop = 0, trip?: Trip, day = 0, clock?: 
       air.setVehicle(vehicle)
     }
     setView(view)
-    document.querySelector('#views [data-view="cab"]')!.textContent = data.bus ? 'Fahrerplatz' : 'Fahrerstand'
+    document.querySelector('#views [data-view="cab"] span')!.textContent = data.bus ? 'platz' : 'stand'
     vehicle.setLine(data.line, ride.data.headsign)
     vehicle.root.visible = true
     t = clock === undefined ? Math.min(Math.max(0, stop ? ride.arrivals[stop] : at), ride.duration - 1)
@@ -267,6 +267,7 @@ function aboard() {
   setView(view)
 }
 function leave() {
+  showMore(false)
   ride = taken = null
   setFree(null)
   if (freeing) { panel?.show(null, false); history.replaceState(null, '', '#frei') }
@@ -324,7 +325,9 @@ const clock = (s: number, withSeconds = false) => {
 let shown = ''
 function updateHud(r: Ride) {
   const st = r.at(t), stops = r.data.stops
-  $('clock').textContent = clock(r.start + t, true)
+  const now = clock(r.start + t, true), [minutes, seconds] = $('clock').children
+  minutes.textContent = now.slice(0, -3)
+  seconds.textContent = now.slice(-3)                   // not shown on phones
   $('speed').textContent = walk ? 'zu Fuß' : platform ? 'Haltestelle' : `${Math.round(st.v * 3.6)} km/h`
   const key = `${st.stop}${st.standing}${st.turning}${st.done}${waiting}${tour?.leg}${!!platform}${walk && Math.round((walk.way.length - walked()) / 10)}`
   if (key === shown) return
@@ -551,6 +554,11 @@ canvas.addEventListener('wheel', e => {
   else { camera.fov = Math.max(25, Math.min(80, camera.fov + e.deltaY * .02)); camera.updateProjectionMatrix() }
 }, { passive: false })
 for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.onclick = () => { free = null; setView(b.dataset.view as View) }
+const more = $('more'), showMore = (on: boolean) => more.setAttribute('aria-expanded', String(on))          // the rarer buttons, on phones only
+more.onclick = () => showMore(more.getAttribute('aria-expanded') !== 'true')
+for (const id of ['streetview', 'bug']) $(id).addEventListener('click', () => showMore(false))
+addEventListener('pointerdown', e => { if (!(e.target as Element).closest?.('#more, #extra')) showMore(false) }, true)
+addEventListener('keydown', e => { if (e.key === 'Escape') showMore(false) })
 $('pause').onclick = () => setPaused(!paused)
 $('rate').onclick = () => setRate({ 1: 2, 2: 5, 5: 1 }[rate] ?? 1)
 $('skip').onclick = skip

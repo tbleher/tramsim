@@ -4,6 +4,7 @@ The newest day first. "Rides" are the directions and variants of the lines; "chu
 
 ## 2027-01-01
 
+- On phones the controls take two rows instead of four or five, one in landscape: larger buttons, "Nächster Halt" on the left, "Aussteigen" on the right, and map, sound, Street View and error reports behind three dots.
 - The modern tram: no more line through the destination on its sides, and in bends one no longer looks into it above the bellows.
 
 ## 2026-12-31
