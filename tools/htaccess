@@ -2,6 +2,7 @@
 # Lines and timetables are JSON, which this server does not compress by itself. A list here replaces that of the
 # server, so the other types are repeated. The chunks are gzip files already.
 AddOutputFilterByType DEFLATE application/json text/html text/css text/javascript application/javascript
+AddType application/manifest+json .webmanifest
 # The names of the assets and the ?v= of the data change with their content.
 <If "%{QUERY_STRING} =~ /^v=/ || %{REQUEST_URI} =~ m#/assets/#">
 	Header set Cache-Control "public, max-age=31536000, immutable"

@@ -114,7 +114,7 @@ Ideas for more open data are in [ideas.md](ideas.md).
 
 ## Technical
 
-- **Only tested in Chrome on a computer**, not in Firefox or Safari and not on phones.
+- **Only tested in Chrome on a computer**, not in Firefox or Safari and not on phones. That includes installing it as an app.
 - On integrated graphics about 40 fps at 1080p with 85 % of the resolution, less in dense areas; about 53 fps at 720p.
 - The outside camera can clip into buildings.
 - `#line=` in the address counts rides, so its meaning changes when lines are added.

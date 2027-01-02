@@ -20,6 +20,7 @@ import { Avenio } from './vehicles/avenio.ts'
 import { Tram, type Vehicle } from './vehicles/tram.ts'
 import { walkTime, type Journey, type Leg } from './model/journeys.ts'
 import { findLines, groupOf, GROUPS, type Group } from './model/linegroups.ts'
+import { offerInstall, watchVersion } from './ui/app.ts'
 import { metres, Planner } from './ui/planner.ts'
 import { copyOf, openReport, reporting } from './ui/report.ts'
 import { BEHIND_TRAM, findWay, turned, WALL, walkSeconds, Way } from './model/walk.ts'
@@ -42,6 +43,14 @@ const params = new URLSearchParams(location.hash.slice(1))    // #line=0&t=120&v
 const sources = $('sources'), showCredits = (on: boolean) => sources.setAttribute('aria-expanded', String(on))
 sources.onclick = () => showCredits(sources.getAttribute('aria-expanded') !== 'true')
 addEventListener('pointerdown', e => { if (!$('credits').contains(e.target as Node)) showCredits(false) }, true)
+
+offerInstall($('install'))
+$('fresh').querySelector('button')!.onclick = () => location.reload()
+watchVersion(() => {                                          // loading it would end the ride, so the button is only on the start page
+  $('fresh').hidden = false
+  $('news').hidden = false
+  setTimeout(() => { $('news').hidden = true }, 8000)
+})
 
 // ---------------------------------------------------------------- scene
 const canvas = $<HTMLCanvasElement>('view')

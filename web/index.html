@@ -2,7 +2,14 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2233">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bus und Tram">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>Mit Bus und Tram durch München</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1' width='10' height='12' rx='2' fill='%231c5fa8'/%3E%3Crect x='4.5' y='3' width='7' height='5' fill='%23fff'/%3E%3Cpath d='M4 15l1-2m7 2l-1-2' stroke='%23333'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/src/style.css">
@@ -13,6 +20,7 @@
 
 <main id="start" data-mode="line">
   <h1>Mit Bus und Tram durch München</h1>
+  <p id="fresh" role="status" hidden><span>Es gibt eine neue Version.</span> <button>Neu laden</button></p>
   <div id="modes" role="group" aria-label="Fahrt wählen"><button data-mode="line">Linie</button><button data-mode="route">Verbindung</button></div>
   <p class="line">Linie, Tag, Einstieg und Abfahrt wählen, dann auf die Richtung tippen. Die Stadt lädt während der Fahrt nach.</p>
   <p class="route">Start und Ziel eingeben und eine Verbindung wählen. Umgestiegen wird von selbst.</p>
@@ -34,6 +42,11 @@
   <div id="journeys" class="route" aria-live="polite"></div>
   <p id="message" role="status"></p>
   <p id="about"><a href="ueber.html">Über das Spiel: was echt ist und was geraten</a></p>
+  <details id="install" hidden><summary>Als App installieren</summary>
+    <p>Dann startet das Spiel über ein eigenes Symbol und ohne Adressleiste. Zum Fahren braucht es weiterhin eine Internetverbindung.</p>
+    <button hidden>Installieren</button>
+    <p id="applesteps" hidden>Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.</p>
+  </details>
 </main>
 
 <section id="hud" hidden>
@@ -64,6 +77,7 @@
     <button id="skip" title="Taste N">Nächster Halt</button>
     <button id="leave">Aussteigen</button>
   </div>
+  <p id="news" role="status" hidden>Es gibt eine neue Version. Nach dem Aussteigen kannst du sie laden.</p>
   <p id="hint">Zum Umsehen ziehen</p>
 </section>
 
@@ -94,6 +108,10 @@
   <a href="lizenzen.html">Alle Lizenzen</a> · <a href="ueber.html">Über das Spiel</a>
   </div>
 </footer>
+<script>
+  // The browser offers to install the page, maybe before the program is there: kept for the button (ui/app.ts).
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.installable = e })
+</script>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

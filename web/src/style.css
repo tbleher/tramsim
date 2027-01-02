@@ -1,17 +1,25 @@
-:root { --ink: #10202f; --board: #0f2233; --amber: #ffc34d; --line: #d8232a; font: 16px/1.4 "Ubuntu", "Segoe UI", system-ui, sans-serif; }
+:root { --ink: #10202f; --board: #0f2233; --amber: #ffc34d; --line: #d8232a; font: 16px/1.4 "Ubuntu", "Segoe UI", system-ui, sans-serif;
+  /* what the notch, rounded corners and the home bar of a phone cover */
+  --above: env(safe-area-inset-top, 0px); --right: env(safe-area-inset-right, 0px); --below: env(safe-area-inset-bottom, 0px); --left: env(safe-area-inset-left, 0px); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #cfdde6; color: var(--ink); }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #view:active { cursor: grabbing; }
 
-#start { position: fixed; inset: 0; margin: auto; width: min(34rem, calc(100% - 2rem)); height: fit-content; max-height: calc(100% - 5rem);
+#start { position: fixed; inset: var(--above) var(--right) var(--below) var(--left); margin: auto; width: min(34rem, calc(100% - 2rem - var(--left) - var(--right))); height: fit-content;
+  max-height: calc(100% - 5rem - var(--above) - var(--below));
   overflow: auto; padding: 1.75rem; background: #fbfaf6; border-radius: 6px; box-shadow: 0 12px 40px #10202f40; }
 h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balance; }
 #start p { margin: 0 0 1.25rem; }
 #start #message { margin: 0; min-height: 1.4em; }
 #about { margin: .5rem 0 0; font-size: .95rem; }
 #about a { color: inherit; }
+#start #fresh { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: .75rem 0 0; padding: .5rem .75rem; background: #e3ebf0; border-radius: 4px; }
+#fresh button, #install button { flex: none; min-height: 2.5rem; padding: 0 1rem; font: inherit; color: #fff; background: var(--ink); border: 0; border-radius: 3px; cursor: pointer; }
+#install { margin-top: .5rem; font-size: .95rem; }
+#install summary { padding: .25rem 0; cursor: pointer; }
+#start #install p { margin: .25rem 0 .6rem; }
 #lines { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.25rem; }
 #lines i { flex-basis: 100%; height: 0; margin-top: -.5rem; }
 #lines button { min-width: 3.2rem; min-height: 2.75rem; border: 0; font-family: inherit; cursor: pointer; }
@@ -61,7 +69,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 .badge, #badge { display: grid; place-items: center; min-width: 2.6rem; padding: .1rem .45rem; font-weight: 700; font-size: 1.25rem; color: #fff;
   background: var(--line); border-radius: 3px; }
 
-#top { position: fixed; top: 1rem; left: 1rem; right: 1rem; display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; pointer-events: none; }
+#top { position: fixed; top: calc(1rem + var(--above)); left: calc(1rem + var(--left)); right: calc(1rem + var(--right)); display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; pointer-events: none; }
 #top > * { pointer-events: auto; }
 #map { position: relative; width: 15rem; height: 15rem; margin-left: auto; padding: 0; border: 3px solid var(--board); border-radius: 4px; background: var(--board); cursor: pointer; }
 #map canvas { display: block; width: 100%; height: 100%; }
@@ -79,7 +87,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #large.night canvas { filter: brightness(.8); }
 #small { flex: none; width: 2.75rem; height: 2.5rem; padding: 0; font: inherit; font-size: 1.2rem; color: #fff; background: none; border: 0; border-radius: 3px; cursor: pointer; }
 #small:hover { background: #315675; }
-#top:has(#map:not([hidden])) ~ #hint { top: 16.6rem; }
+#top:has(#map:not([hidden])) ~ #hint { top: calc(16.6rem + var(--above)); }
 #display { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; align-items: center;
   width: min(22rem, 100%); padding: .75rem .9rem; background: var(--board); color: #fff; border-radius: 4px; }
 #display small { display: block; color: #a9bccb; }
@@ -90,8 +98,8 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #upcoming li + li.then { margin-top: .3rem; padding-top: .3rem; border-top: 1px solid #2f475b; }
 #controls button:disabled { opacity: .45; cursor: default; }
 #upcoming time, #clock, #speed { font-variant-numeric: tabular-nums; }
-#controls { position: fixed; bottom: 2.4rem; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem;
-  align-items: center; width: max-content; max-width: calc(100% - 2rem); padding: .5rem .6rem; background: var(--board); color: #fff; border-radius: 4px; }
+#controls { position: fixed; bottom: calc(2.4rem + var(--below)); left: calc(50% + (var(--left) - var(--right)) / 2); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem;
+  align-items: center; width: max-content; max-width: calc(100% - 2rem - var(--left) - var(--right)); padding: .5rem .6rem; background: var(--board); color: #fff; border-radius: 4px; }
 #controls output { min-width: 4.6rem; text-align: center; }
 #controls button, #controls a { min-height: 2.25rem; padding: 0 .8rem; font: inherit; color: #fff; background: #23405a; border: 0; border-radius: 3px; cursor: pointer; }
 #controls button:hover, #controls a:hover { background: #315675; }
@@ -105,7 +113,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 #leave { order: 2; }
 #pause svg, #more svg { display: block; width: 1.05rem; height: 1.05rem; fill: currentColor; }
 #pause:not(.paused) .play, #pause.paused .bars { display: none; }
-#report { width: min(34rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.25rem 1.5rem; color: var(--ink); background: #fbfaf6;
+#report { width: min(34rem, calc(100% - 2rem - var(--left) - var(--right))); max-height: calc(100% - 2rem - var(--above) - var(--below)); overflow: auto; padding: 1.25rem 1.5rem; color: var(--ink); background: #fbfaf6;
   border: 0; border-radius: 6px; box-shadow: 0 12px 40px #10202f40; }
 #report::backdrop { background: #10202f66; }
 #report h2 { margin: 0 0 .5rem; font-size: 1.4rem; line-height: 1.2; }
@@ -120,22 +128,23 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 .buttons button { min-height: 2.5rem; padding: 0 1rem; font: inherit; color: var(--ink); background: none; border: 1px solid var(--ink); border-radius: 3px; cursor: pointer; }
 #send { color: #fff; background: var(--ink); }
 #send:disabled { opacity: .5; cursor: default; }
-#hint { position: fixed; right: 1rem; top: 1rem; margin: 0; padding: .3rem .6rem; background: #0f2233cc; color: #fff; border-radius: 3px; font-size: .9rem; transition: opacity .6s; }
+#news { position: fixed; z-index: 1; top: 40%; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 2rem); margin: 0; padding: .6rem .9rem; color: #fff; background: var(--board); border-radius: 4px; pointer-events: none; }
+#hint { position: fixed; right: calc(1rem + var(--right)); top: calc(1rem + var(--above)); margin: 0; padding: .3rem .6rem; background: #0f2233cc; color: #fff; border-radius: 3px; font-size: .9rem; transition: opacity .6s; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
-#credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .75rem; font-size: .75rem; text-align: center; background: #fbfaf6d9; }
+#credits { position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem calc(.75rem + var(--right)) calc(.25rem + var(--below)) calc(.75rem + var(--left)); font-size: .75rem; text-align: center; background: #fbfaf6d9; }
 #credits a { color: inherit; }
 #sources { display: none; }
 @media (max-width: 40rem) { #upcoming:not(:has(.then)), #upcoming li:not(.then), #hint { display: none; } #map { width: 9rem; height: 9rem; } }
 @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
 /* phones: one line with the names of the sources, which opens the full credits */
 @media (max-width: 40rem), (max-height: 30rem) {
-  #start { margin-top: 1rem; max-height: calc(100% - 4rem); }
+  #start { margin-top: 1rem; max-height: calc(100% - 4rem - var(--above) - var(--below)); }
   #groups button { padding: 0 .3rem; font-size: .95rem; }
   #map { width: 9rem; height: 9rem; }
-  #large { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
+  #large { width: 100vw; height: 100vh; height: 100dvh; padding: var(--above) var(--right) var(--below) var(--left); border: 0; border-radius: 0; }
   #hint { display: none; }
   /* controls: only what is needed all the time, the rest behind three dots; large enough for a thumb */
-  #controls { gap: .25rem; width: max-content; max-width: calc(100% - 1rem); padding: .35rem; font-size: .9rem; }
+  #controls { gap: .25rem; width: max-content; max-width: calc(100% - 1rem - var(--left) - var(--right)); padding: .35rem; font-size: .9rem; }
   #controls .long { display: none; }
   #controls output { min-width: 0; padding: 0 .25rem; }
   #controls #speed { min-width: 4.2rem; }
@@ -150,7 +159,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
     background: var(--board); border-radius: 4px; font-size: 1rem; }
   #more[aria-expanded="true"] + #extra { display: flex; }
   #extra button, #extra a { justify-content: flex-start; text-align: left; padding: 0 .8rem; }
-  #credits { padding: 0; background: #fbfaf6; }
+  #credits { padding: 0 var(--right) var(--below) var(--left); background: #fbfaf6; }
   #sources { display: block; width: 100%; min-height: 2rem; padding: 0 .75rem; overflow: hidden; font: inherit; color: inherit; white-space: nowrap; text-overflow: ellipsis;
     background: none; border: 0; cursor: pointer; }
   #sources:focus-visible { outline-offset: -3px; }
@@ -161,7 +170,7 @@ h1 { margin: 0 0 .25rem; font-size: 1.9rem; line-height: 1.15; text-wrap: balanc
 
 /* upright: clock and views above, the buttons below, getting off always in the corner */
 @media (max-width: 40rem) {
-  #controls { width: calc(100% - 1rem); }
+  #controls { width: calc(100% - 1rem - var(--left) - var(--right)); }
   #controls::before { content: ''; flex-basis: 100%; order: 1; }
   #views { margin-left: auto; }
   #controls > :is(#skip, #leave) { padding: 0 .35rem; }

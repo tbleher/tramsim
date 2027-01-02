@@ -358,6 +358,13 @@ Baden-Württemberg; those of Bavaria have none, so they are the `addr:housenumbe
 - Jumps in time (`web/src/model/jump.ts`, pure; `goTo()` in `main.ts`): 10 s back, next stop, a stop on the large map. `next stop` always goes forward, also when the stop is just
   ahead. One can go back to the beginning of the ride, on a connection to the platform where one waited for this vehicle (`first`, `stood`); a jump to another leg boards it anew.
   After a jump the clock stands still until the city is there.
+- Installed app (`web/src/ui/app.ts`, `web/public/manifest.webmanifest`), derived from ridesim: the page can be installed and then starts without the browser's bars. There is no service worker on
+  purpose: nothing works offline, and nobody gets stuck on an old version. The start page offers it in a folded line: a button where the browser sends `beforeinstallprompt` (kept by the script in `index.html`),
+  steps in words on iPhone and iPad, nothing elsewhere. Installed there it has a `localStorage` of its own. Icons: `web/public/icons/icon.svg`, then `node scripts/icons.mjs`.
+- New versions (`web/src/model/version.ts`, pure): `watchVersion()` compares the name of the program in the server's `index.html` with its own, when the page comes back to the front and every 20 minutes at most.
+  The start page then offers to load it, a ride only mentions it. This matters because the server keeps only two versions of the data: a page left open for longer finds no more chunks.
+  It knows the page by the beginning of its title; change both together (there is a test).
+- `viewport-fit=cover`: the picture goes below notch and home bar, everything to read or tap keeps clear of them by `--above`, `--right`, `--below` and `--left` in `style.css`.
 - Resolution (`web/src/model/sharpness.ts`): 60 to 100 % of the full width, by the mean frame time. It ignores the first seconds
   after boarding and skipping, when loading makes every computer slow, and tries more pixels again when there is room;
   failed tries become rarer. `tramsim.hold(1)` in the console fixes it for measurements, `hold(0)` releases it.

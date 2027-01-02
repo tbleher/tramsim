@@ -2,6 +2,12 @@
 
 The newest day first. "Rides" are the directions and variants of the lines; "chunks" the 250 m squares of the city.
 
+## 2027-01-02
+
+- The page can be installed as an app, with an icon of its own and without the browser's bars ("Als App installieren" on the start page). It still needs a connection.
+- A page that stays open says when there is a new version, and the start page offers to load it.
+- On phones with a notch or a home bar nothing lies below them any more.
+
 ## 2027-01-01
 
 - On phones the controls take two rows instead of four or five, one in landscape: larger buttons, "Nächster Halt" on the left, "Aussteigen" on the right, and map, sound, Street View and error reports behind three dots.
